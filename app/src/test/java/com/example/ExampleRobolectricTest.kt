@@ -9,6 +9,8 @@ import com.example.data.remote.NovaManifestInfo
 import com.example.data.remote.NovaPluginStatusInfo
 import com.example.data.remote.NovaPullResult
 import com.example.data.remote.NovaSecurityGuard
+import com.example.data.remote.RobloxAccountLink
+import com.example.data.remote.RobloxConnectionStore
 import com.example.data.routing.ExecutionChannel
 import com.example.data.routing.NovaExecutionRouter
 import com.example.data.templates.NovaEcosystemAssets
@@ -30,8 +32,8 @@ class ExampleRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
         assertEquals("NOVA AI", appName)
-        assertEquals("1.0.8", BuildConfig.VERSION_NAME)
-        assertEquals(8, BuildConfig.VERSION_CODE)
+        assertEquals("1.0.10", BuildConfig.VERSION_NAME)
+        assertEquals(10, BuildConfig.VERSION_CODE)
     }
 
     @Test
@@ -199,5 +201,37 @@ class ExampleRobolectricTest {
         assertTrue(audit.contains("ONLINE (GuardianIsland"))
         assertTrue(audit.contains("1 operation(s) awaiting Studio Plugin pickup"))
         assertTrue(audit.contains("Warning: 1 recent operation(s) failed"))
+    }
+
+    @Test
+    fun `roblox connection store persists and clears verified roblox account and place`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = RobloxConnectionStore(context)
+        val link = RobloxAccountLink(
+            username = "Builderman",
+            displayName = "Builderman",
+            robloxUserId = 156L,
+            placeId = "1818",
+            universeId = "13058",
+            universeName = "Classic Crossroads",
+            isConnected = true,
+            lastVerifiedEpochMs = 123456789L,
+        )
+
+        store.save("user_123", link)
+        val loaded = store.load("user_123")
+        assertTrue(loaded.isConnected)
+        assertEquals("Builderman", loaded.username)
+        assertEquals(156L, loaded.robloxUserId)
+        assertEquals("1818", loaded.placeId)
+        assertEquals("Classic Crossroads", loaded.universeName)
+
+        val snapshot = NovaExecutionRouter.buildStudioTelemetrySnapshot(null, null, null, null, emptyList(), loaded)
+        assertTrue(snapshot.contains("@Builderman"))
+        assertTrue(snapshot.contains("Classic Crossroads (#1818)"))
+
+        store.clear("user_123")
+        val cleared = store.load("user_123")
+        assertFalse(cleared.isConnected)
     }
 }

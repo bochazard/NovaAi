@@ -22,6 +22,8 @@ import com.example.data.remote.NovaManifestInfo
 import com.example.data.remote.NovaPluginStatusInfo
 import com.example.data.remote.NovaPullResult
 import com.example.data.remote.NovaSecurityGuard
+import com.example.data.remote.RobloxAccountLink
+import com.example.data.remote.RobloxConnectionStore
 import com.example.data.routing.ExecutionChannel
 import com.example.data.routing.NovaExecutionRouter
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -78,6 +80,7 @@ class NovaEcosystemViewModel(
     private val backendRepo: NovaBackendRepository,
     val currentUserId: String,
     val isStandaloneMode: Boolean = workspaceRepo == null,
+    private val robloxStore: RobloxConnectionStore? = null,
 ) : ViewModel() {
 
     private val _selectedProjectId = MutableStateFlow<String?>(null)
@@ -100,6 +103,12 @@ class NovaEcosystemViewModel(
 
     private val _studioAnalysisState = MutableStateFlow<UiState<String>?>(null)
     val studioAnalysisState: StateFlow<UiState<String>?> = _studioAnalysisState.asStateFlow()
+
+    private val _robloxLink = MutableStateFlow(robloxStore?.load(currentUserId) ?: RobloxAccountLink())
+    val robloxLink: StateFlow<RobloxAccountLink> = _robloxLink.asStateFlow()
+
+    private val _isConnectingRoblox = MutableStateFlow(false)
+    val isConnectingRoblox: StateFlow<Boolean> = _isConnectingRoblox.asStateFlow()
 
     private val _bannerFeedback = MutableStateFlow<String?>(null)
     val bannerFeedback: StateFlow<String?> = _bannerFeedback.asStateFlow()
@@ -580,6 +589,7 @@ class NovaEcosystemViewModel(
                 pullResult = updatedPull,
                 lastDispatch = lastDispatch,
                 recentAuditLogs = recentLogs,
+                robloxLink = _robloxLink.value,
             )
             val deterministicAudit = NovaExecutionRouter.buildDeterministicStudioAudit(
                 manifest = updatedManifest,
@@ -587,6 +597,7 @@ class NovaEcosystemViewModel(
                 pullResult = updatedPull,
                 lastDispatch = lastDispatch,
                 recentAuditLogs = recentLogs,
+                robloxLink = _robloxLink.value,
             )
 
             val analysisReport = if (aiRepo != null) {
@@ -621,6 +632,123 @@ class NovaEcosystemViewModel(
         }
     }
 
+    fun connectRobloxAccount(username: String, placeId: String) {
+        val project = activeProject()
+        viewModelScope.launch {
+            _isConnectingRoblox.value = true
+            val res = backendRepo.verifyRobloxAccountAndPlace(username, placeId)
+            res.onSuccess { link ->
+                robloxStore?.save(currentUserId, link)
+                _robloxLink.value = link
+                _isConnectingRoblox.value = false
+                if (project != null) {
+                    recordAudit(
+                        projectId = project.id,
+                        channel = AuditChannel.NOVA_CONNECT,
+                        action = "connect_roblox_account",
+                        target = "@${link.username} (${link.robloxUserId})",
+                        status = AuditStatus.SUCCESS,
+                        detail = if (link.placeId.isNotBlank()) {
+                            "Verified Roblox account and Place #${link.placeId} (${link.universeName.ifBlank { "Experience" }})."
+                        } else {
+                            "Verified Roblox account @${link.username}."
+                        },
+                    )
+                }
+                _bannerFeedback.value = if (link.universeName.isNotBlank()) {
+                    "Connected Roblox @${link.username} • ${link.universeName}"
+                } else {
+                    "Connected Roblox @${link.username} (ID ${link.robloxUserId})"
+                }
+                syncWorkspaceToBackend()
+            }.onFailure { err ->
+                _isConnectingRoblox.value = false
+                val msg = NovaSecurityGuard.sanitizeExceptionMessage(err, "Failed to verify Roblox account.")
+                if (project != null) {
+                    recordAudit(
+                        projectId = project.id,
+                        channel = AuditChannel.NOVA_CONNECT,
+                        action = "connect_roblox_account",
+                        target = username.trim(),
+                        status = AuditStatus.ERROR,
+                        detail = msg,
+                    )
+                }
+                _bannerFeedback.value = msg
+            }
+        }
+    }
+
+    fun disconnectRobloxAccount() {
+        val project = activeProject()
+        robloxStore?.clear(currentUserId)
+        _robloxLink.value = RobloxAccountLink()
+        viewModelScope.launch {
+            if (project != null) {
+                recordAudit(
+                    projectId = project.id,
+                    channel = AuditChannel.NOVA_CONNECT,
+                    action = "disconnect_roblox_account",
+                    target = project.name,
+                    status = AuditStatus.SUCCESS,
+                    detail = "Unlinked Roblox account from this workspace.",
+                )
+            }
+            _bannerFeedback.value = "Roblox account disconnected."
+        }
+    }
+
+    fun testAndConnectStudioBridge() {
+        val project = activeProject() ?: return
+        val backendUrl = project.backendUrl.ifBlank { DEFAULT_NOVA_BACKEND_URL }
+        viewModelScope.launch {
+            _backendState.update { it.copy(isRefreshing = true, error = null) }
+            val manifestRes = backendRepo.fetchManifest(backendUrl)
+            val statusRes = backendRepo.fetchPluginStatus(backendUrl)
+            val pullRes = backendRepo.pullPendingOperations(backendUrl)
+            val syncRes = backendRepo.syncProjectContext(
+                baseUrl = backendUrl,
+                projectId = project.id,
+                projectName = project.name,
+                platform = project.platform,
+                contextSummary = buildString {
+                    append(project.contextSummary)
+                    val link = _robloxLink.value
+                    if (link.isConnected) {
+                        append("\nRoblox Account: @${link.username} (ID ${link.robloxUserId})")
+                        if (link.placeId.isNotBlank()) {
+                            append(", Place #${link.placeId} (${link.universeName})")
+                        }
+                    }
+                },
+            )
+
+            val updatedStatus = statusRes.getOrNull() ?: _backendState.value.status
+            _backendState.update {
+                it.copy(
+                    isRefreshing = false,
+                    manifest = manifestRes.getOrNull() ?: it.manifest,
+                    status = updatedStatus,
+                    pullResult = pullRes.getOrNull() ?: it.pullResult,
+                    lastDispatch = syncRes.getOrNull() ?: it.lastDispatch,
+                    error = listOfNotNull(
+                        manifestRes.exceptionOrNull(),
+                        statusRes.exceptionOrNull(),
+                        syncRes.exceptionOrNull(),
+                    ).firstOrNull()?.let { err ->
+                        NovaSecurityGuard.sanitizeExceptionMessage(err, "Studio bridge handshake failed.")
+                    },
+                )
+            }
+
+            _bannerFeedback.value = if (updatedStatus?.connected == true) {
+                "Roblox Studio connected: ${updatedStatus.placeName} (${updatedStatus.studioSessionId})"
+            } else {
+                "Backend bridge ready — open Roblox Studio and click 'One-Click Connect' inside NOVA_CONNECT."
+            }
+        }
+    }
+
     private fun buildLiveTelemetrySnapshot(): String {
         val state = _backendState.value
         val recentLogs = (auditLogsState.value as? UiState.Success)?.data.orEmpty()
@@ -630,6 +758,7 @@ class NovaEcosystemViewModel(
             pullResult = state.pullResult,
             lastDispatch = state.lastDispatch,
             recentAuditLogs = recentLogs,
+            robloxLink = _robloxLink.value,
         )
     }
 

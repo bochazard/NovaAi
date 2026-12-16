@@ -91,6 +91,7 @@ import androidx.navigation.compose.rememberNavController
 import com.example.data.ai.NovaEngineRepository
 import com.example.data.firestore.NovaWorkspaceRepository
 import com.example.data.remote.NovaBackendRepository
+import com.example.data.remote.RobloxConnectionStore
 import com.example.security.configureAppCheck
 import com.example.ui.NovaEcosystemViewModel
 import com.example.ui.UiState
@@ -137,7 +138,7 @@ private val novaDestinations = listOf(
     ),
     NovaNavDestination(
         route = ROUTE_STUDIO,
-        label = "NOVA CONNECT Studio",
+        label = "Roblox Connection",
         selectedIcon = Icons.Rounded.Terminal,
         unselectedIcon = Icons.Outlined.Terminal,
         testTag = "nav_studio",
@@ -244,6 +245,7 @@ private fun NovaAuthenticatedShell(
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
+                val robloxStore = RobloxConnectionStore(app.applicationContext)
                 if (firebaseReady) {
                     val databaseId = app.getString(R.string.firestore_database_id)
                     val db = FirebaseFirestore.getInstance(databaseId)
@@ -253,6 +255,7 @@ private fun NovaAuthenticatedShell(
                         backendRepo = NovaBackendRepository(),
                         currentUserId = currentUserId,
                         isStandaloneMode = false,
+                        robloxStore = robloxStore,
                     )
                 } else {
                     NovaEcosystemViewModel(
@@ -261,6 +264,7 @@ private fun NovaAuthenticatedShell(
                         backendRepo = NovaBackendRepository(),
                         currentUserId = currentUserId,
                         isStandaloneMode = true,
+                        robloxStore = robloxStore,
                     )
                 }
             }
@@ -276,6 +280,8 @@ private fun NovaAuthenticatedShell(
     val backendState by viewModel.backendState.collectAsStateWithLifecycle()
     val mcpDispatchState by viewModel.mcpDispatchState.collectAsStateWithLifecycle()
     val studioAnalysisState by viewModel.studioAnalysisState.collectAsStateWithLifecycle()
+    val robloxLink by viewModel.robloxLink.collectAsStateWithLifecycle()
+    val isConnectingRoblox by viewModel.isConnectingRoblox.collectAsStateWithLifecycle()
     val auditLogsState by viewModel.auditLogsState.collectAsStateWithLifecycle()
     val bannerFeedback by viewModel.bannerFeedback.collectAsStateWithLifecycle()
 
@@ -347,7 +353,7 @@ private fun NovaAuthenticatedShell(
                             ) {
                                 Text(
                                     text = when (currentRoute) {
-                                        ROUTE_STUDIO -> "NOVA CONNECT"
+                                        ROUTE_STUDIO -> "Roblox Connect"
                                         ROUTE_MCP -> "NOVA MCP"
                                         ROUTE_WORKSPACE -> "Workspace"
                                         else -> "NOVA"
@@ -463,10 +469,15 @@ private fun NovaAuthenticatedShell(
                                 StudioConnectScreen(
                                     activeProject = activeProject,
                                     backendState = backendState,
+                                    robloxLink = robloxLink,
+                                    isConnectingRoblox = isConnectingRoblox,
                                     studioAnalysisState = studioAnalysisState,
                                     onRefreshTelemetry = viewModel::refreshBackendTelemetry,
                                     onSyncWorkspace = viewModel::syncWorkspaceToBackend,
                                     onAnalyzeStudioOps = viewModel::analyzeAllStudioOperations,
+                                    onConnectRoblox = viewModel::connectRobloxAccount,
+                                    onDisconnectRoblox = viewModel::disconnectRobloxAccount,
+                                    onTestStudioConnection = viewModel::testAndConnectStudioBridge,
                                     onToggleAutoReconnect = viewModel::toggleAutoReconnect,
                                     onExecuteOperation = viewModel::executeStudioOperation,
                                 )

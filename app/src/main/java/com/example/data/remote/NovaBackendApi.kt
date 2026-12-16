@@ -488,10 +488,131 @@ class NovaBackendRepository {
             }
         }
 
+    suspend fun verifyRobloxAccountAndPlace(
+        username: String,
+        placeId: String = "",
+    ): Result<RobloxAccountLink> = withContext(Dispatchers.IO) {
+        try {
+            val cleanUser = username.trim().removePrefix("@")
+            require(ROBLOX_USERNAME_REGEX.matches(cleanUser)) {
+                "Enter a valid Roblox username (3-20 letters, numbers, or _)."
+            }
+            val cleanPlaceId = placeId.trim()
+            if (cleanPlaceId.isNotEmpty()) {
+                require(cleanPlaceId.all { it.isDigit() } && cleanPlaceId.length <= 20) {
+                    "Roblox Place ID must contain digits only."
+                }
+            }
+
+            enforceRateLimit()
+            val lookupBody = JSONObject()
+                .put("usernames", JSONArray().put(cleanUser))
+                .put("excludeBannedUsers", true)
+                .toString()
+                .toRequestBody(jsonMediaType)
+
+            val userReq = Request.Builder()
+                .url("https://users.roblox.com/v1/usernames/users")
+                .post(lookupBody)
+                .header("Accept", "application/json")
+                .build()
+
+            var resolvedUserId = 0L
+            var resolvedUsername = cleanUser
+            var resolvedDisplayName = cleanUser
+
+            client.newCall(userReq).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(
+                        IllegalStateException("Roblox user lookup failed (HTTP ${response.code}).")
+                    )
+                }
+                val json = runCatching { JSONObject(body) }.getOrNull()
+                val arr = json?.optJSONArray("data")
+                val entry = if (arr != null && arr.length() > 0) arr.optJSONObject(0) else null
+                if (entry == null) {
+                    return@withContext Result.failure(
+                        IllegalStateException("Roblox user '@$cleanUser' was not found.")
+                    )
+                }
+                resolvedUserId = entry.optLong("id", 0L)
+                resolvedUsername = entry.optString("name", cleanUser)
+                resolvedDisplayName = entry.optString("displayName", resolvedUsername)
+            }
+
+            if (resolvedUserId <= 0L) {
+                return@withContext Result.failure(
+                    IllegalStateException("Could not resolve Roblox user ID for '@$cleanUser'.")
+                )
+            }
+
+            var resolvedUniverseId = ""
+            var resolvedUniverseName = ""
+            if (cleanPlaceId.isNotEmpty()) {
+                val placeReq = Request.Builder()
+                    .url("https://apis.roblox.com/universes/v1/places/$cleanPlaceId/universe")
+                    .get()
+                    .header("Accept", "application/json")
+                    .build()
+
+                client.newCall(placeReq).execute().use { placeResp ->
+                    if (placeResp.isSuccessful) {
+                        val placeJson = runCatching { JSONObject(placeResp.body?.string().orEmpty()) }.getOrNull()
+                        val uid = placeJson?.optLong("universeId", 0L) ?: 0L
+                        if (uid > 0L) {
+                            resolvedUniverseId = uid.toString()
+                        }
+                    } else {
+                        return@withContext Result.failure(
+                            IllegalStateException("Roblox Place ID '$cleanPlaceId' could not be verified (HTTP ${placeResp.code}).")
+                        )
+                    }
+                }
+
+                if (resolvedUniverseId.isNotEmpty()) {
+                    val gameReq = Request.Builder()
+                        .url("https://games.roblox.com/v1/games?universeIds=$resolvedUniverseId")
+                        .get()
+                        .header("Accept", "application/json")
+                        .build()
+
+                    client.newCall(gameReq).execute().use { gameResp ->
+                        if (gameResp.isSuccessful) {
+                            val gameJson = runCatching { JSONObject(gameResp.body?.string().orEmpty()) }.getOrNull()
+                            val dataArr = gameJson?.optJSONArray("data")
+                            val gameObj = if (dataArr != null && dataArr.length() > 0) dataArr.optJSONObject(0) else null
+                            resolvedUniverseName = gameObj?.optString("name", "").orEmpty()
+                        }
+                    }
+                }
+            }
+
+            Result.success(
+                RobloxAccountLink(
+                    username = resolvedUsername,
+                    displayName = resolvedDisplayName,
+                    robloxUserId = resolvedUserId,
+                    placeId = cleanPlaceId,
+                    universeId = resolvedUniverseId,
+                    universeName = resolvedUniverseName,
+                    isConnected = true,
+                    lastVerifiedEpochMs = System.currentTimeMillis(),
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Roblox account verification failed: ${e.javaClass.simpleName}")
+            Result.failure(e)
+        }
+    }
+
     private companion object {
         const val TAG = "NovaBackendRepo"
         const val RATE_WINDOW_MS = 10_000L
         const val MAX_REQUESTS_PER_WINDOW = 12
+        val ROBLOX_USERNAME_REGEX = Regex("^[A-Za-z0-9_]{3,20}$")
         val ALLOWED_STUDIO_ACTIONS = setOf(
             "create_or_update_script",
             "create_instance",

@@ -21,6 +21,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sync
@@ -41,6 +43,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,9 +56,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.DEFAULT_NOVA_BACKEND_URL
 import com.example.data.model.NovaProject
+import com.example.data.remote.RobloxAccountLink
 import com.example.data.templates.NovaEcosystemAssets
 import com.example.ui.BackendState
 import com.example.ui.UiState
+import kotlinx.coroutines.delay
 import com.example.ui.components.DestructiveConfirmationDialog
 import com.example.ui.components.NovaCodeViewer
 import com.example.ui.components.NovaStatusBadge
@@ -75,10 +80,15 @@ import com.example.ui.theme.NovaVioletBright
 fun StudioConnectScreen(
     activeProject: NovaProject?,
     backendState: BackendState,
+    robloxLink: RobloxAccountLink = RobloxAccountLink(),
+    isConnectingRoblox: Boolean = false,
     studioAnalysisState: UiState<String>? = null,
     onRefreshTelemetry: () -> Unit,
     onSyncWorkspace: () -> Unit,
     onAnalyzeStudioOps: () -> Unit = {},
+    onConnectRoblox: (username: String, placeId: String) -> Unit = { _, _ -> },
+    onDisconnectRoblox: () -> Unit = {},
+    onTestStudioConnection: () -> Unit = {},
     onToggleAutoReconnect: (Boolean) -> Unit,
     onExecuteOperation: (action: String, targetPath: String, name: String, className: String, payload: String) -> Unit,
 ) {
@@ -117,6 +127,18 @@ fun StudioConnectScreen(
         )
     }
 
+    var robloxUsernameInput by remember(robloxLink.username) { mutableStateOf(robloxLink.username) }
+    var robloxPlaceIdInput by remember(robloxLink.placeId) { mutableStateOf(robloxLink.placeId) }
+
+    LaunchedEffect(backendState.autoReconnect, activeProject?.backendUrl) {
+        if (backendState.autoReconnect) {
+            while (true) {
+                delay(10_000L)
+                onRefreshTelemetry()
+            }
+        }
+    }
+
     val backendUrl = activeProject?.backendUrl?.ifBlank { DEFAULT_NOVA_BACKEND_URL } ?: DEFAULT_NOVA_BACKEND_URL
     val pluginSource = remember(backendUrl) {
         NovaEcosystemAssets.robloxStudioPluginSource(backendUrl)
@@ -129,6 +151,155 @@ fun StudioConnectScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        // Roblox Account & Place Connection Card
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = NovaSurface),
+                border = BorderStroke(1.dp, if (robloxLink.isConnected) NovaEmerald.copy(alpha = 0.5f) else NovaOutline),
+                shape = MaterialTheme.shapes.large,
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Roblox Connection", style = MaterialTheme.typography.headlineSmall)
+                            Text(
+                                text = "Link your Roblox creator account, Experience Place ID & Studio bridge",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        NovaStatusBadge(
+                            label = if (robloxLink.isConnected) "@${robloxLink.username}" else "Not Linked",
+                            dotColor = if (robloxLink.isConnected) NovaEmerald else NovaAmber,
+                        )
+                    }
+
+                    if (robloxLink.isConnected) {
+                        Surface(
+                            color = NovaSurfaceElevated,
+                            shape = MaterialTheme.shapes.medium,
+                            border = BorderStroke(1.dp, NovaOutline),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = "${robloxLink.displayName} (@${robloxLink.username})",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = NovaCyanAccent,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = "Roblox User ID: ${robloxLink.robloxUserId}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (robloxLink.placeId.isNotBlank()) {
+                                    Text(
+                                        text = "Place: ${robloxLink.universeName.ifBlank { "Verified Experience" }} (#${robloxLink.placeId})",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = NovaEmerald,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = robloxUsernameInput,
+                            onValueChange = { robloxUsernameInput = it },
+                            label = { Text("Roblox Username") },
+                            placeholder = { Text("e.g. Builderman") },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("roblox_username_input"),
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = NovaObsidian,
+                                unfocusedContainerColor = NovaObsidian,
+                            ),
+                        )
+                        OutlinedTextField(
+                            value = robloxPlaceIdInput,
+                            onValueChange = { robloxPlaceIdInput = it },
+                            label = { Text("Place ID (Optional)") },
+                            placeholder = { Text("123456789") },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("roblox_place_id_input"),
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = NovaObsidian,
+                                unfocusedContainerColor = NovaObsidian,
+                            ),
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = { onConnectRoblox(robloxUsernameInput, robloxPlaceIdInput) },
+                            enabled = robloxUsernameInput.isNotBlank() && !isConnectingRoblox,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("connect_roblox_button"),
+                        ) {
+                            if (isConnectingRoblox) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    strokeWidth = 2.dp,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("Connecting...")
+                            } else {
+                                Icon(Icons.Rounded.Link, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (robloxLink.isConnected) "Update Roblox Link" else "Connect Roblox")
+                            }
+                        }
+
+                        if (robloxLink.isConnected) {
+                            OutlinedButton(
+                                onClick = onDisconnectRoblox,
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("disconnect_roblox_button"),
+                            ) {
+                                Icon(Icons.Rounded.LinkOff, contentDescription = "Disconnect Roblox account")
+                            }
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = onTestStudioConnection,
+                        enabled = !backendState.isRefreshing,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("test_studio_connection_button"),
+                    ) {
+                        Icon(Icons.Rounded.Sync, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Test & Pair Studio Plugin Connection")
+                    }
+                }
+            }
+        }
+
         // Live Backend & Studio Status Card
         item {
             Card(

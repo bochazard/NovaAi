@@ -6,6 +6,7 @@ import com.example.data.remote.NovaDispatchResult
 import com.example.data.remote.NovaManifestInfo
 import com.example.data.remote.NovaPluginStatusInfo
 import com.example.data.remote.NovaPullResult
+import com.example.data.remote.RobloxAccountLink
 
 enum class ExecutionChannel(val label: String) {
     STUDIO_PLUGIN("Roblox Studio Plugin"),
@@ -111,8 +112,20 @@ object NovaExecutionRouter {
         pullResult: NovaPullResult?,
         lastDispatch: NovaDispatchResult?,
         recentAuditLogs: List<NovaAuditLog>,
+        robloxLink: RobloxAccountLink? = null,
     ): String = buildString {
         appendLine("=== LIVE NOVA STUDIO & BACKEND TELEMETRY ===")
+        if (robloxLink != null && robloxLink.isConnected) {
+            val placeDetail = if (robloxLink.placeId.isNotBlank()) {
+                val exp = robloxLink.universeName.ifBlank { "Place" }
+                ", linkedPlace=$exp (#${robloxLink.placeId})"
+            } else {
+                ""
+            }
+            appendLine("Linked Roblox Account: @${robloxLink.username} (${robloxLink.displayName}, userId=${robloxLink.robloxUserId}$placeDetail)")
+        } else {
+            appendLine("Linked Roblox Account: Not linked yet")
+        }
         if (manifest != null) {
             appendLine("Manifest: engine=${manifest.engine}, version=${manifest.version}, reachable=${manifest.reachable}")
             appendLine("Supported Plugin Actions: ${manifest.supportedActions.ifEmpty { listOf("none reported") }.joinToString(", ")}")
@@ -162,9 +175,20 @@ object NovaExecutionRouter {
         pullResult: NovaPullResult?,
         lastDispatch: NovaDispatchResult?,
         recentAuditLogs: List<NovaAuditLog>,
+        robloxLink: RobloxAccountLink? = null,
     ): String = buildString {
         appendLine("Studio Operations Diagnostic")
         appendLine()
+        if (robloxLink != null && robloxLink.isConnected) {
+            val placeText = if (robloxLink.placeId.isNotBlank()) {
+                " • ${robloxLink.universeName.ifBlank { "Place" }} (#${robloxLink.placeId})"
+            } else {
+                ""
+            }
+            appendLine("• Roblox Account: CONNECTED (@${robloxLink.username}, ID ${robloxLink.robloxUserId}$placeText).")
+        } else {
+            appendLine("• Roblox Account: Not linked — enter your Roblox username in NOVA CONNECT to bind your creator identity.")
+        }
         appendLine(
             if (status?.connected == true) {
                 "• Studio Connection: ONLINE (${status.placeName}, session ${status.studioSessionId})."

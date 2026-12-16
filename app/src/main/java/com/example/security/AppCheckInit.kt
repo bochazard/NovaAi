@@ -19,7 +19,19 @@ private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
         if (FirebaseApp.getApps(context).isEmpty()) {
-            FirebaseApp.initializeApp(context)
+            try {
+                FirebaseApp.initializeApp(context)
+            } catch (e: Exception) {
+                Log.w(TAG, "google-services.json absent; using programmatic fallback FirebaseOptions", e)
+                val options = com.google.firebase.FirebaseOptions.Builder()
+                    .setApplicationId("1:479900078060:android:90ba4b39a067386539fac9")
+                    .setApiKey("AIzaSyCaXrQ6mmS-jtmMEi7brlOPn59QeaTxfJY")
+                    .setProjectId("gen-lang-client-0694901727")
+                    .setStorageBucket("gen-lang-client-0694901727.firebasestorage.app")
+                    .setGcmSenderId("479900078060")
+                    .build()
+                FirebaseApp.initializeApp(context, options)
+            }
         }
 
         if (BuildConfig.DEBUG) {

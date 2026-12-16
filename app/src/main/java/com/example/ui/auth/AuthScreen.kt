@@ -66,6 +66,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
 import com.example.BuildConfig
 import com.example.R
 import com.example.ui.components.novaGeminiAuroraBrush
@@ -85,6 +86,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Co
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.OAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -105,7 +107,11 @@ private fun resolveDefaultWebClientId(context: Context): String? {
         "string",
         context.packageName,
     )
-    return if (resId != 0) context.getString(resId).takeIf { it.isNotBlank() } else null
+    if (resId != 0) {
+        val resolved = context.getString(resId).takeIf { it.isNotBlank() }
+        if (resolved != null) return resolved
+    }
+    return "479900078060-6f3830fa8vntraigedng1flr42uapppc.apps.googleusercontent.com"
 }
 
 fun attemptAutoSignIn(
@@ -202,6 +208,30 @@ fun onGoogleSignInClicked(
             onAuthCancelled()
         } catch (e: CancellationException) {
             throw e
+        } catch (e: GetCredentialException) {
+            Log.w("Auth", "CredentialManager failed (${e.type}); falling back to Firebase Google OAuth", e)
+            try {
+                val pending = Firebase.auth.pendingAuthResult
+                if (pending != null) {
+                    pending.await()
+                    onAuthSuccess()
+                    return@launch
+                }
+                val provider = OAuthProvider.newBuilder("google.com")
+                    .addCustomParameter("prompt", "select_account")
+                    .build()
+                Firebase.auth.startActivityForSignInWithProvider(activity, provider).await()
+                onAuthSuccess()
+            } catch (fallbackCancel: CancellationException) {
+                throw fallbackCancel
+            } catch (fallbackErr: Exception) {
+                Log.e("Auth", "Firebase Google OAuth fallback failed", fallbackErr)
+                onAuthError(
+                    fallbackErr.localizedMessage
+                        ?: e.localizedMessage
+                        ?: "Google Sign-In failed. Ensure Google sign-in is enabled and a Google account is available."
+                )
+            }
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
             onAuthError(e.localizedMessage ?: "Sign-in failed. Please try again.")
@@ -362,7 +392,7 @@ fun AuthScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 CapabilityPill(Icons.Rounded.AutoAwesome, "NOVA Engine", NovaVioletBright)
-                CapabilityPill(Icons.Rounded.Terminal, "NOVA CONNECT", NovaCyanAccent)
+                CapabilityPill(Icons.Rounded.Terminal, "Roblox Connection", NovaCyanAccent)
                 CapabilityPill(Icons.Rounded.Hub, "NOVA MCP", NovaLavenderGlow)
             }
 
@@ -489,7 +519,7 @@ fun AuthScreen(
 
                         OutlinedButton(
                             onClick = {
-                                errorMessage = "Add your google-services.json content as a GitHub Actions secret named GOOGLE_SERVICES_JSON and re-run the release workflow to enable Google Sign-In."
+                                errorMessage = "AI Studio strips google-services.json when pushing to GitHub. To enable Google Sign-In in GitHub APK releases: open your GitHub repo -> Settings -> Secrets and variables -> Actions -> add GOOGLE_SERVICES_JSON (paste your google-services.json) and optionally DEBUG_KEYSTORE_BASE64, then re-run the workflow."
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
