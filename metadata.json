@@ -1,0 +1,6 @@
+{
+  "name": "NOVA AI",
+  "description": "Autonomous AI engineering workspace powered by NOVA Engine, featuring NOVA CONNECT for Roblox Studio, NOVA MCP orchestration, multi-step planning, and persistent project context.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

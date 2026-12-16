@@ -1,0 +1,110 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidProject(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.platform in ['ROBLOX_STUDIO', 'MCP_ECOSYSTEM', 'FULLSTACK_APP', 'SYSTEMS_MATH'] &&
+             data.description is string && data.description.size() <= 400 &&
+             data.contextSummary is string && data.contextSummary.size() <= 4000 &&
+             data.backendUrl is string && data.backendUrl.size() >= 1 && data.backendUrl.size() <= 300 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMessage(data, userId, projectId) {
+      return data.userId is string && data.userId == userId &&
+             data.projectId is string && data.projectId == projectId &&
+             data.role in ['USER', 'NOVA', 'SYSTEM'] &&
+             data.mode in ['ARCHITECT', 'DEEP_REASONING', 'STUDIO_BUILDER', 'MCP_ORCHESTRATOR'] &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 20000 &&
+             data.planSummary is string && data.planSummary.size() <= 4000 &&
+             data.codeSnippet is string && data.codeSnippet.size() <= 20000 &&
+             data.codeLanguage is string && data.codeLanguage.size() <= 40 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidAuditLog(data, userId, projectId) {
+      return data.userId is string && data.userId == userId &&
+             data.projectId is string && data.projectId == projectId &&
+             data.channel in ['NOVA_ENGINE', 'NOVA_CONNECT', 'NOVA_MCP', 'SECURITY'] &&
+             data.action is string && data.action.size() >= 1 && data.action.size() <= 120 &&
+             data.target is string && data.target.size() <= 200 &&
+             data.status in ['PENDING', 'SUCCESS', 'ERROR', 'BLOCKED'] &&
+             data.detail is string && data.detail.size() <= 2000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /users/{userId}/projects/{projectId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(projectId);
+      allow create: if isOwner(userId) &&
+                       isValidId(projectId) &&
+                       incoming().keys().hasAll(['userId', 'name', 'platform', 'description', 'contextSummary', 'backendUrl', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'name', 'platform', 'description', 'contextSummary', 'backendUrl', 'createdAt', 'updatedAt']) &&
+                       isValidProject(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(projectId) &&
+                       isValidProject(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'platform', 'description', 'contextSummary', 'backendUrl', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(projectId);
+
+      match /messages/{messageId} {
+        allow list: if isOwner(userId) && isValidId(projectId);
+        allow get: if isOwner(userId) && isValidId(projectId) && isValidId(messageId);
+        allow create: if isOwner(userId) &&
+                         isValidId(projectId) &&
+                         isValidId(messageId) &&
+                         exists(/databases/$(database)/documents/users/$(userId)/projects/$(projectId)) &&
+                         incoming().keys().hasAll(['userId', 'projectId', 'role', 'mode', 'content', 'planSummary', 'codeSnippet', 'codeLanguage', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'projectId', 'role', 'mode', 'content', 'planSummary', 'codeSnippet', 'codeLanguage', 'createdAt']) &&
+                         isValidMessage(incoming(), userId, projectId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(projectId) && isValidId(messageId);
+      }
+
+      match /audit_logs/{logId} {
+        allow list: if isOwner(userId) && isValidId(projectId);
+        allow get: if isOwner(userId) && isValidId(projectId) && isValidId(logId);
+        allow create: if isOwner(userId) &&
+                         isValidId(projectId) &&
+                         isValidId(logId) &&
+                         exists(/databases/$(database)/documents/users/$(userId)/projects/$(projectId)) &&
+                         incoming().keys().hasAll(['userId', 'projectId', 'channel', 'action', 'target', 'status', 'detail', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'projectId', 'channel', 'action', 'target', 'status', 'detail', 'createdAt']) &&
+                         isValidAuditLog(incoming(), userId, projectId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(projectId) && isValidId(logId);
+      }
+    }
+  }
+}

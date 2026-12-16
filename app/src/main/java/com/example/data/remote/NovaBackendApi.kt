@@ -1,0 +1,503 @@
+package com.example.data.remote
+
+import android.net.Uri
+import android.util.Log
+import com.example.BuildConfig
+import com.example.data.model.DEFAULT_NOVA_BACKEND_URL
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.logging.HttpLoggingInterceptor
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.ArrayDeque
+import java.util.concurrent.TimeUnit
+
+data class NovaManifestInfo(
+    val engine: String,
+    val version: String,
+    val supportedActions: List<String>,
+    val sanitizedJson: String,
+    val reachable: Boolean,
+)
+
+data class NovaPluginStatusInfo(
+    val connected: Boolean,
+    val studioSessionId: String,
+    val placeName: String,
+    val pendingOperations: Int,
+    val lastHeartbeat: String,
+    val sanitizedJson: String,
+)
+
+data class NovaPullResult(
+    val operationsCount: Int,
+    val operationsSummary: List<String>,
+    val sanitizedJson: String,
+)
+
+data class NovaDispatchResult(
+    val ok: Boolean,
+    val httpCode: Int,
+    val summary: String,
+    val rawJson: String,
+)
+
+object NovaSecurityGuard {
+    private val SENSITIVE_KEY_FRAGMENTS = listOf(
+        "secret", "token", "apikey", "api_key", "password", "passwd",
+        "credential", "private", "signing", "connectionstring", "database_url",
+        "systemprompt", "system_prompt", "env", "stack", "trace", "internal",
+    )
+
+    private val PRIVATE_HOST_REGEX = Regex(
+        "^(localhost|127\\.|10\\.|192\\.168\\.|172\\.(1[6-9]|2\\d|3[0-1])\\.|169\\.254\\.|0\\.0\\.0\\.0)"
+    )
+
+    fun validateBackendUrl(rawUrl: String): String {
+        val trimmed = rawUrl.trim().ifBlank { DEFAULT_NOVA_BACKEND_URL }.trimEnd('/')
+        val uri = runCatching { Uri.parse(trimmed) }.getOrNull()
+            ?: throw IllegalArgumentException("Invalid NOVA backend URL.")
+        require(uri.scheme.equals("https", ignoreCase = true)) {
+            "NOVA backend URL must use HTTPS."
+        }
+        val host = uri.host.orEmpty().lowercase()
+        require(host.isNotBlank() && !PRIVATE_HOST_REGEX.containsMatchIn(host)) {
+            "Private or loopback backend hosts are not permitted."
+        }
+        require(uri.userInfo.isNullOrBlank()) {
+            "Embedded credentials in URLs are prohibited."
+        }
+        return trimmed
+    }
+
+    fun sanitizeErrorForUser(httpCode: Int): String = when (httpCode) {
+        400 -> "Invalid request payload (HTTP 400)."
+        401 -> "Authentication required by NOVA backend (HTTP 401)."
+        403 -> "Access denied by NOVA backend authorization policy (HTTP 403)."
+        404 -> "Requested NOVA endpoint was not found (HTTP 404)."
+        429 -> "Rate limit reached. Please pause before retrying (HTTP 429)."
+        in 500..599 -> "NOVA backend service temporarily unavailable (HTTP $httpCode)."
+        else -> "Request completed with HTTP $httpCode."
+    }
+
+    fun sanitizeExceptionMessage(throwable: Throwable, fallback: String): String {
+        val raw = throwable.localizedMessage?.trim().orEmpty()
+        if (raw.isEmpty()) return fallback
+        val lower = raw.lowercase()
+        val hasSensitiveSignal = SENSITIVE_KEY_FRAGMENTS.any { it in lower } ||
+            lower.contains("http://") ||
+            lower.contains("https://") ||
+            lower.contains("bearer ") ||
+            lower.contains("exception") ||
+            lower.contains("stacktrace")
+        return if (hasSensitiveSignal) fallback else raw.take(200)
+    }
+
+    fun sanitizeJsonForDisplay(rawBody: String): String {
+        val trimmed = rawBody.trim()
+        if (trimmed.isEmpty()) return "{}"
+        val parsedObj = runCatching { JSONObject(trimmed) }.getOrNull()
+        if (parsedObj != null) {
+            return redactJsonObject(parsedObj).toString(2)
+        }
+        val parsedArr = runCatching { JSONArray(trimmed) }.getOrNull()
+        if (parsedArr != null) {
+            return redactJsonArray(parsedArr).toString(2)
+        }
+        return "{\"status\":\"non_json_response\"}"
+    }
+
+    private fun isSensitiveKey(key: String): Boolean {
+        val normalized = key.lowercase().replace("-", "_")
+        return SENSITIVE_KEY_FRAGMENTS.any { it in normalized }
+    }
+
+    private fun redactJsonObject(obj: JSONObject): JSONObject {
+        val clean = JSONObject()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            if (isSensitiveKey(key)) {
+                clean.put(key, "[REDACTED]")
+            } else {
+                when (val value = obj.opt(key)) {
+                    null -> clean.put(key, JSONObject.NULL)
+                    is JSONObject -> clean.put(key, redactJsonObject(value))
+                    is JSONArray -> clean.put(key, redactJsonArray(value))
+                    else -> clean.put(key, value)
+                }
+            }
+        }
+        return clean
+    }
+
+    private fun redactJsonArray(arr: JSONArray): JSONArray {
+        val clean = JSONArray()
+        for (i in 0 until arr.length()) {
+            when (val value = arr.opt(i)) {
+                null -> clean.put(JSONObject.NULL)
+                is JSONObject -> clean.put(redactJsonObject(value))
+                is JSONArray -> clean.put(redactJsonArray(value))
+                else -> clean.put(value)
+            }
+        }
+        return clean
+    }
+}
+
+class NovaBackendRepository {
+    private val requestTimestamps = ArrayDeque<Long>()
+
+    private val client: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .apply {
+            if (BuildConfig.DEBUG) {
+                addInterceptor(
+                    HttpLoggingInterceptor { msg -> Log.d(TAG, msg) }.apply {
+                        level = HttpLoggingInterceptor.Level.BASIC
+                        redactHeader("Authorization")
+                        redactHeader("Cookie")
+                        redactHeader("Set-Cookie")
+                    }
+                )
+            }
+        }
+        .build()
+
+    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+    private fun enforceRateLimit() {
+        val now = System.currentTimeMillis()
+        synchronized(requestTimestamps) {
+            while (requestTimestamps.isNotEmpty() && now - requestTimestamps.first() > RATE_WINDOW_MS) {
+                requestTimestamps.removeFirst()
+            }
+            if (requestTimestamps.size >= MAX_REQUESTS_PER_WINDOW) {
+                throw IllegalStateException("Client rate limit active. Please wait a moment.")
+            }
+            requestTimestamps.addLast(now)
+        }
+    }
+
+    private suspend fun fetchAuthBearerToken(): String? = runCatching {
+        Firebase.auth.currentUser?.getIdToken(false)?.await()?.token
+    }.getOrNull()
+
+    private fun Request.Builder.withNovaSecurityHeaders(bearerToken: String?): Request.Builder {
+        header("Accept", "application/json")
+        header("X-Nova-Client", "nova-android")
+        if (!bearerToken.isNullOrBlank()) {
+            header("Authorization", "Bearer $bearerToken")
+        }
+        return this
+    }
+
+    suspend fun fetchManifest(baseUrl: String = DEFAULT_NOVA_BACKEND_URL): Result<NovaManifestInfo> =
+        withContext(Dispatchers.IO) {
+            try {
+                enforceRateLimit()
+                val url = "${NovaSecurityGuard.validateBackendUrl(baseUrl)}/api/plugin/manifest"
+                val token = fetchAuthBearerToken()
+                val request = Request.Builder()
+                    .url(url)
+                    .get()
+                    .withNovaSecurityHeaders(token)
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    val body = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        return@withContext Result.failure(
+                            IllegalStateException(NovaSecurityGuard.sanitizeErrorForUser(response.code))
+                        )
+                    }
+                    val json = runCatching { JSONObject(body) }.getOrNull() ?: JSONObject()
+                    val engine = json.optString("engine", json.optString("name", "nova-engine"))
+                    val version = json.optString("version", "2.1.0")
+                    val actionsJson = json.optJSONArray("supportedActions")
+                        ?: json.optJSONArray("supported_actions")
+                        ?: json.optJSONArray("actions")
+                    val actions = buildList {
+                        if (actionsJson != null) {
+                            for (i in 0 until actionsJson.length()) {
+                                val item = actionsJson.optString(i)
+                                if (item.isNotBlank()) add(item)
+                            }
+                        }
+                    }
+                    Result.success(
+                        NovaManifestInfo(
+                            engine = engine,
+                            version = version,
+                            supportedActions = actions,
+                            sanitizedJson = NovaSecurityGuard.sanitizeJsonForDisplay(body),
+                            reachable = true,
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to fetch NOVA manifest: ${e.javaClass.simpleName}")
+                Result.failure(e)
+            }
+        }
+
+    suspend fun fetchPluginStatus(baseUrl: String = DEFAULT_NOVA_BACKEND_URL): Result<NovaPluginStatusInfo> =
+        withContext(Dispatchers.IO) {
+            try {
+                enforceRateLimit()
+                val url = "${NovaSecurityGuard.validateBackendUrl(baseUrl)}/api/roblox/plugin/status"
+                val token = fetchAuthBearerToken()
+                val request = Request.Builder()
+                    .url(url)
+                    .get()
+                    .withNovaSecurityHeaders(token)
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    val body = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        return@withContext Result.failure(
+                            IllegalStateException(NovaSecurityGuard.sanitizeErrorForUser(response.code))
+                        )
+                    }
+                    val json = runCatching { JSONObject(body) }.getOrNull() ?: JSONObject()
+                    val connected = json.optBoolean("connected", false) ||
+                        json.optString("status").equals("connected", ignoreCase = true) ||
+                        json.optString("status").equals("online", ignoreCase = true)
+                    val sessionId = json.optString("sessionId", json.optString("session_id", "unpaired")).take(16)
+                    val placeName = json.optString("placeName", json.optString("project", "Roblox Studio"))
+                    val pending = json.optInt("pendingCount", json.optInt("pending", 0))
+                    val heartbeat = json.optString("lastSeen", json.optString("updatedAt", "Just checked"))
+                    Result.success(
+                        NovaPluginStatusInfo(
+                            connected = connected,
+                            studioSessionId = sessionId,
+                            placeName = placeName,
+                            pendingOperations = pending,
+                            lastHeartbeat = heartbeat,
+                            sanitizedJson = NovaSecurityGuard.sanitizeJsonForDisplay(body),
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to fetch plugin status: ${e.javaClass.simpleName}")
+                Result.failure(e)
+            }
+        }
+
+    suspend fun pullPendingOperations(baseUrl: String = DEFAULT_NOVA_BACKEND_URL): Result<NovaPullResult> =
+        withContext(Dispatchers.IO) {
+            try {
+                enforceRateLimit()
+                val url = "${NovaSecurityGuard.validateBackendUrl(baseUrl)}/api/roblox/plugin/pull"
+                val token = fetchAuthBearerToken()
+                val request = Request.Builder()
+                    .url(url)
+                    .get()
+                    .withNovaSecurityHeaders(token)
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    val body = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        return@withContext Result.failure(
+                            IllegalStateException(NovaSecurityGuard.sanitizeErrorForUser(response.code))
+                        )
+                    }
+                    val json = runCatching { JSONObject(body) }.getOrNull() ?: JSONObject()
+                    val opsArray = json.optJSONArray("operations")
+                        ?: json.optJSONArray("queue")
+                        ?: json.optJSONArray("items")
+                        ?: JSONArray()
+                    val summaries = buildList {
+                        for (i in 0 until opsArray.length()) {
+                            val op = opsArray.optJSONObject(i)
+                            if (op != null) {
+                                val action = op.optString("action", op.optString("type", "operation"))
+                                val target = op.optString("target", op.optString("path", "Workspace"))
+                                add("$action -> $target")
+                            }
+                        }
+                    }
+                    Result.success(
+                        NovaPullResult(
+                            operationsCount = opsArray.length(),
+                            operationsSummary = summaries,
+                            sanitizedJson = NovaSecurityGuard.sanitizeJsonForDisplay(body),
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to pull pending operations: ${e.javaClass.simpleName}")
+                Result.failure(e)
+            }
+        }
+
+    suspend fun sendPluginChat(
+        baseUrl: String,
+        projectId: String,
+        message: String,
+        contextSummary: String,
+    ): Result<NovaDispatchResult> = postJson(
+        url = "${NovaSecurityGuard.validateBackendUrl(baseUrl)}/api/roblox/plugin/chat",
+        payload = JSONObject().apply {
+            put("projectId", projectId.take(128))
+            put("message", message.take(8000))
+            put("context", contextSummary.take(4000))
+            put("source", "nova-android")
+        }
+    )
+
+    suspend fun syncProjectContext(
+        baseUrl: String,
+        projectId: String,
+        projectName: String,
+        platform: String,
+        contextSummary: String,
+    ): Result<NovaDispatchResult> = postJson(
+        url = "${NovaSecurityGuard.validateBackendUrl(baseUrl)}/api/roblox/plugin/sync",
+        payload = JSONObject().apply {
+            put("projectId", projectId.take(128))
+            put("projectName", projectName.take(80))
+            put("platform", platform.take(40))
+            put("contextSummary", contextSummary.take(4000))
+            put("client", "nova-android-ecosystem")
+        }
+    )
+
+    suspend fun pushStudioArtifact(
+        baseUrl: String,
+        action: String,
+        targetPath: String,
+        name: String,
+        className: String,
+        sourceOrPropertiesJson: String,
+        projectId: String,
+    ): Result<NovaDispatchResult> {
+        require(action in ALLOWED_STUDIO_ACTIONS) {
+            "Unsupported Studio action requested."
+        }
+        return postJson(
+            url = "${NovaSecurityGuard.validateBackendUrl(baseUrl)}/api/roblox/plugin/push-artifact",
+            payload = JSONObject().apply {
+                put("projectId", projectId.take(128))
+                put("action", action)
+                put("targetPath", targetPath.take(200))
+                put("name", name.take(100))
+                put("className", className.take(80))
+                val parsedPayload = runCatching { JSONObject(sourceOrPropertiesJson) }.getOrNull()
+                if (parsedPayload != null) {
+                    put("properties", parsedPayload)
+                } else {
+                    put("source", sourceOrPropertiesJson.take(20000))
+                }
+                put("origin", "nova-engine-android")
+            }
+        )
+    }
+
+    suspend fun acknowledgeOperation(
+        baseUrl: String,
+        operationId: String,
+        status: String,
+        detail: String,
+    ): Result<NovaDispatchResult> = postJson(
+        url = "${NovaSecurityGuard.validateBackendUrl(baseUrl)}/api/roblox/plugin/ack",
+        payload = JSONObject().apply {
+            put("operationId", operationId.take(128))
+            put("status", status.take(32))
+            put("detail", detail.take(1000))
+        }
+    )
+
+    suspend fun dispatchMcpTool(
+        baseUrl: String,
+        toolName: String,
+        argumentsJson: String,
+        projectId: String,
+    ): Result<NovaDispatchResult> = postJson(
+        url = "${NovaSecurityGuard.validateBackendUrl(baseUrl)}/api/roblox/plugin/mcp/dispatch",
+        payload = JSONObject().apply {
+            put("projectId", projectId.take(128))
+            put("tool", toolName.take(100))
+            val args = runCatching { JSONObject(argumentsJson) }.getOrNull()
+                ?: JSONObject().put("rawInput", argumentsJson.take(4000))
+            put("arguments", args)
+            put("protocol", "mcp/2025-03")
+        }
+    )
+
+    private suspend fun postJson(url: String, payload: JSONObject): Result<NovaDispatchResult> =
+        withContext(Dispatchers.IO) {
+            try {
+                enforceRateLimit()
+                val token = fetchAuthBearerToken()
+                val requestBody = payload.toString().toRequestBody(jsonMediaType)
+                val request = Request.Builder()
+                    .url(url)
+                    .post(requestBody)
+                    .withNovaSecurityHeaders(token)
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    val body = response.body?.string().orEmpty()
+                    val json = runCatching { JSONObject(body) }.getOrNull()
+                    val summary = if (response.isSuccessful) {
+                        json?.optString("message")
+                            ?.ifBlank { json.optString("status") }
+                            ?.ifBlank { "Operation accepted (HTTP ${response.code})" }
+                            ?: "Operation accepted (HTTP ${response.code})"
+                    } else {
+                        NovaSecurityGuard.sanitizeErrorForUser(response.code)
+                    }
+                    val safeBody = if (response.isSuccessful) {
+                        NovaSecurityGuard.sanitizeJsonForDisplay(body)
+                    } else {
+                        JSONObject()
+                            .put("ok", false)
+                            .put("httpCode", response.code)
+                            .put("message", summary)
+                            .toString(2)
+                    }
+                    Result.success(
+                        NovaDispatchResult(
+                            ok = response.isSuccessful,
+                            httpCode = response.code,
+                            summary = summary,
+                            rawJson = safeBody,
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "POST failed: ${e.javaClass.simpleName}")
+                Result.failure(e)
+            }
+        }
+
+    private companion object {
+        const val TAG = "NovaBackendRepo"
+        const val RATE_WINDOW_MS = 10_000L
+        const val MAX_REQUESTS_PER_WINDOW = 12
+        val ALLOWED_STUDIO_ACTIONS = setOf(
+            "create_or_update_script",
+            "create_instance",
+            "set_properties",
+            "delete_instance",
+        )
+    }
+}

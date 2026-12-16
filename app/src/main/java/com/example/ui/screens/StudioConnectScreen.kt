@@ -1,0 +1,451 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.data.model.DEFAULT_NOVA_BACKEND_URL
+import com.example.data.model.NovaProject
+import com.example.data.templates.NovaEcosystemAssets
+import com.example.ui.BackendState
+import com.example.ui.components.DestructiveConfirmationDialog
+import com.example.ui.components.NovaCodeViewer
+import com.example.ui.components.NovaStatusBadge
+import com.example.ui.theme.NovaAbyss
+import com.example.ui.theme.NovaAmber
+import com.example.ui.theme.NovaCyanAccent
+import com.example.ui.theme.NovaEmerald
+import com.example.ui.theme.NovaObsidian
+import com.example.ui.theme.NovaOutline
+import com.example.ui.theme.NovaRoseError
+import com.example.ui.theme.NovaSurface
+import com.example.ui.theme.NovaSurfaceElevated
+import com.example.ui.theme.NovaVioletBright
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun StudioConnectScreen(
+    activeProject: NovaProject?,
+    backendState: BackendState,
+    onRefreshTelemetry: () -> Unit,
+    onSyncWorkspace: () -> Unit,
+    onToggleAutoReconnect: (Boolean) -> Unit,
+    onExecuteOperation: (action: String, targetPath: String, name: String, className: String, payload: String) -> Unit,
+) {
+    val actions = listOf(
+        "create_or_update_script",
+        "create_instance",
+        "set_properties",
+        "delete_instance",
+    )
+    var selectedAction by remember { mutableStateOf("create_or_update_script") }
+    var targetPath by remember { mutableStateOf("ServerScriptService") }
+    var instanceName by remember { mutableStateOf("GuardianEggController") }
+    var className by remember { mutableStateOf("Script") }
+    var payloadText by remember {
+        mutableStateOf(
+            """
+            -- NOVA CONNECT generated Luau server system
+            local ReplicatedStorage = game:GetService("ReplicatedStorage")
+            local Workspace = game:GetService("Workspace")
+            print("Guardian & Egg Spawn Controller active")
+            """.trimIndent()
+        )
+    }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    if (showDeleteConfirm) {
+        DestructiveConfirmationDialog(
+            title = "Confirm Studio Deletion",
+            description = "This dispatches 'delete_instance' for '$targetPath.$instanceName' through NOVA CONNECT. Only confirmed operations execute via ChangeHistoryService.",
+            confirmLabel = "Confirm Delete",
+            onConfirm = {
+                showDeleteConfirm = false
+                onExecuteOperation(selectedAction, targetPath, instanceName, className, payloadText)
+            },
+            onDismiss = { showDeleteConfirm = false },
+        )
+    }
+
+    val backendUrl = activeProject?.backendUrl?.ifBlank { DEFAULT_NOVA_BACKEND_URL } ?: DEFAULT_NOVA_BACKEND_URL
+    val pluginSource = remember(backendUrl) {
+        NovaEcosystemAssets.robloxStudioPluginSource(backendUrl)
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(NovaObsidian, NovaAbyss))),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        // Live Backend & Studio Status Card
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = NovaSurface),
+                border = BorderStroke(1.dp, NovaOutline),
+                shape = MaterialTheme.shapes.large,
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("NOVA CONNECT", style = MaterialTheme.typography.headlineSmall)
+                            Text(
+                                text = "Official Roblox Studio Bridge",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(
+                            onClick = onRefreshTelemetry,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("refresh_studio_status_button"),
+                        ) {
+                            if (backendState.isRefreshing) {
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Rounded.Refresh, contentDescription = "Refresh backend manifest and status")
+                            }
+                        }
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val manifest = backendState.manifest
+                        NovaStatusBadge(
+                            label = if (manifest?.reachable == true) {
+                                "${manifest.engine} v${manifest.version}"
+                            } else {
+                                "Backend Checking..."
+                            },
+                            dotColor = if (manifest?.reachable == true) NovaEmerald else NovaAmber,
+                        )
+                        val studioStatus = backendState.status
+                        val studioConnected = studioStatus?.connected == true
+                        NovaStatusBadge(
+                            label = if (studioConnected) {
+                                "Studio: ${studioStatus.placeName}"
+                            } else {
+                                "Studio Polling Idle"
+                            },
+                            dotColor = if (studioConnected) NovaCyanAccent else NovaAmber,
+                        )
+                        NovaStatusBadge(
+                            label = "Queue: ${backendState.pullResult?.operationsCount ?: 0}",
+                            dotColor = NovaVioletBright,
+                        )
+                    }
+
+                    val manifestActions = backendState.manifest?.supportedActions.orEmpty()
+                    if (manifestActions.isNotEmpty()) {
+                        Text(
+                            text = "Manifest Actions: ${manifestActions.joinToString(", ")}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NovaCyanAccent,
+                        )
+                    }
+
+                    if (backendState.error != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = MaterialTheme.shapes.small,
+                        ) {
+                            Text(
+                                text = backendState.error,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(10.dp),
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Automatic Reconnection", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Keep Studio plugin heartbeats & pull loop resilient",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = backendState.autoReconnect,
+                            onCheckedChange = onToggleAutoReconnect,
+                            modifier = Modifier.testTag("auto_reconnect_switch"),
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onSyncWorkspace,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("sync_workspace_button"),
+                    ) {
+                        Icon(Icons.Rounded.Sync, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Sync Project Context to Backend")
+                    }
+                }
+            }
+        }
+
+        // Studio Operation Composer
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = NovaSurface),
+                border = BorderStroke(1.dp, NovaOutline),
+                shape = MaterialTheme.shapes.large,
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text("Direct Studio Operation", style = MaterialTheme.typography.titleLarge)
+
+                    // Presets
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        AssistChip(
+                            onClick = {
+                                selectedAction = "create_instance"
+                                targetPath = "Workspace"
+                                instanceName = "GuardianIsland"
+                                className = "Part"
+                                payloadText = """{"Size":[160,10,160],"Position":[0,5,0],"Anchored":true,"Material":"Grass"}"""
+                            },
+                            label = { Text("Island Platform") },
+                        )
+                        AssistChip(
+                            onClick = {
+                                selectedAction = "create_or_update_script"
+                                targetPath = "ServerScriptService"
+                                instanceName = "EggSpawnSystem"
+                                className = "Script"
+                                payloadText = """
+                                    -- NOVA CONNECT Egg Spawn System
+                                    local Workspace = game:GetService("Workspace")
+                                    local eggFolder = Workspace:FindFirstChild("EggSpawns") or Instance.new("Folder", Workspace)
+                                    eggFolder.Name = "EggSpawns"
+                                """.trimIndent()
+                            },
+                            label = { Text("Egg Spawn Script") },
+                        )
+                        AssistChip(
+                            onClick = {
+                                selectedAction = "create_instance"
+                                targetPath = "StarterGui"
+                                instanceName = "NovaShopGui"
+                                className = "ScreenGui"
+                                payloadText = """{"ResetOnSpawn":false,"Enabled":true}"""
+                            },
+                            label = { Text("Shop ScreenGui") },
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        actions.forEach { action ->
+                            FilterChip(
+                                selected = selectedAction == action,
+                                onClick = { selectedAction = action },
+                                label = { Text(action) },
+                                modifier = Modifier.testTag("studio_action_$action"),
+                            )
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = targetPath,
+                            onValueChange = { targetPath = it },
+                            label = { Text("Target Path") },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("studio_target_path_input"),
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = NovaObsidian,
+                                unfocusedContainerColor = NovaObsidian,
+                            ),
+                        )
+                        OutlinedTextField(
+                            value = instanceName,
+                            onValueChange = { instanceName = it },
+                            label = { Text("Name") },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("studio_instance_name_input"),
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = NovaObsidian,
+                                unfocusedContainerColor = NovaObsidian,
+                            ),
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = className,
+                        onValueChange = { className = it },
+                        label = { Text("Roblox ClassName (Script, Part, Model, ScreenGui, RemoteEvent)") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("studio_class_name_input"),
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = NovaObsidian,
+                            unfocusedContainerColor = NovaObsidian,
+                        ),
+                    )
+
+                    OutlinedTextField(
+                        value = payloadText,
+                        onValueChange = { payloadText = it },
+                        label = { Text("Luau Source or JSON Properties") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("studio_payload_input"),
+                        minLines = 4,
+                        maxLines = 8,
+                        textStyle = MaterialTheme.typography.labelMedium,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = NovaObsidian,
+                            unfocusedContainerColor = NovaObsidian,
+                        ),
+                    )
+
+                    Button(
+                        onClick = {
+                            if (selectedAction == "delete_instance") {
+                                showDeleteConfirm = true
+                            } else {
+                                onExecuteOperation(selectedAction, targetPath, instanceName, className, payloadText)
+                            }
+                        },
+                        enabled = targetPath.isNotBlank() && instanceName.isNotBlank() && !backendState.isRefreshing,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("dispatch_studio_operation_button"),
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Push Artifact to NOVA CONNECT")
+                    }
+
+                    backendState.lastDispatch?.let { dispatch ->
+                        NovaCodeViewer(
+                            title = "Backend Response (HTTP ${dispatch.httpCode})",
+                            language = "json",
+                            code = dispatch.rawJson,
+                            copyTag = "copy_studio_response",
+                        )
+                    }
+                }
+            }
+        }
+
+        // Official Plugin Installation & Luau Source
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = NovaSurfaceElevated),
+                border = BorderStroke(1.dp, NovaVioletBright.copy(alpha = 0.35f)),
+                shape = MaterialTheme.shapes.large,
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Code, contentDescription = null, tint = NovaCyanAccent)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "NOVA_CONNECT.server.lua (Official Studio Plugin)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Text(
+                        text = "1. Open Roblox Studio → Plugins → Plugins Folder.\n2. Save this script as NOVA_CONNECT.server.lua.\n3. Enable HttpService in Game Settings → Security.\n4. Click 'One-Click Connect' inside the NOVA CONNECT widget.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    NovaCodeViewer(
+                        title = "NOVA_CONNECT.server.lua",
+                        language = "luau",
+                        code = pluginSource,
+                        copyTag = "copy_studio_plugin_source",
+                    )
+                }
+            }
+        }
+    }
+}

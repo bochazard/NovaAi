@@ -1,0 +1,151 @@
+{
+  "entities": {
+    "NovaProject": {
+      "title": "NovaProject",
+      "description": "Persistent NOVA AI project workspace storing architectural context and backend endpoint configuration.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID."
+        },
+        "name": {
+          "type": "string",
+          "description": "Workspace project name."
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["ROBLOX_STUDIO", "MCP_ECOSYSTEM", "FULLSTACK_APP", "SYSTEMS_MATH"],
+          "description": "Target engineering environment."
+        },
+        "description": {
+          "type": "string",
+          "description": "Short project summary."
+        },
+        "contextSummary": {
+          "type": "string",
+          "description": "Persistent engineering memory and architectural decisions."
+        },
+        "backendUrl": {
+          "type": "string",
+          "description": "NOVA backend base URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "name", "platform", "description", "contextSummary", "backendUrl", "createdAt", "updatedAt"]
+    },
+    "NovaMessage": {
+      "title": "NovaMessage",
+      "description": "Persistent multi-turn reasoning and engineering conversation entry.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID."
+        },
+        "projectId": {
+          "type": "string",
+          "description": "Parent project document ID."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["USER", "NOVA", "SYSTEM"],
+          "description": "Message author role."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["ARCHITECT", "DEEP_REASONING", "STUDIO_BUILDER", "MCP_ORCHESTRATOR"],
+          "description": "NOVA Engine reasoning mode."
+        },
+        "content": {
+          "type": "string",
+          "description": "Primary text or reasoning response."
+        },
+        "planSummary": {
+          "type": "string",
+          "description": "Structured autonomous plan summary."
+        },
+        "codeSnippet": {
+          "type": "string",
+          "description": "Generated code artifact."
+        },
+        "codeLanguage": {
+          "type": "string",
+          "description": "Programming language of codeSnippet."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "projectId", "role", "mode", "content", "planSummary", "codeSnippet", "codeLanguage", "createdAt"]
+    },
+    "NovaAuditLog": {
+      "title": "NovaAuditLog",
+      "description": "Immutable security and operation execution log across NOVA Engine, NOVA CONNECT, and NOVA MCP.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID."
+        },
+        "projectId": {
+          "type": "string",
+          "description": "Parent project document ID."
+        },
+        "channel": {
+          "type": "string",
+          "enum": ["NOVA_ENGINE", "NOVA_CONNECT", "NOVA_MCP", "SECURITY"],
+          "description": "Execution subsystem."
+        },
+        "action": {
+          "type": "string",
+          "description": "Operation or tool name."
+        },
+        "target": {
+          "type": "string",
+          "description": "Target instance, endpoint, or file."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "SUCCESS", "ERROR", "BLOCKED"],
+          "description": "Execution outcome."
+        },
+        "detail": {
+          "type": "string",
+          "description": "Structured outcome summary or error message."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "projectId", "channel", "action", "target", "status", "detail", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/NovaProject" },
+      "description": "User-isolated NOVA AI project workspaces."
+    },
+    "/users/{userId}/projects/{projectId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/NovaMessage" },
+      "description": "Persistent NOVA Engine reasoning and code messages inside a project."
+    },
+    "/users/{userId}/projects/{projectId}/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/NovaAuditLog" },
+      "description": "Immutable execution audit trail inside a project."
+    }
+  }
+}
