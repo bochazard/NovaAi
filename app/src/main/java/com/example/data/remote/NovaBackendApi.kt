@@ -456,9 +456,14 @@ class NovaBackendRepository {
                     val body = response.body?.string().orEmpty()
                     val json = runCatching { JSONObject(body) }.getOrNull()
                     val summary = if (response.isSuccessful) {
-                        listOf("reply", "response", "answer", "content", "message", "status")
-                            .firstNotNullOfOrNull { key -> json?.optString(key)?.takeIf { it.isNotBlank() } }
-                            ?: "Operation accepted (HTTP ${response.code})"
+                        listOf("reply", "response", "answer", "content", "message", "summary", "output", "result", "text")
+                            .firstNotNullOfOrNull { key ->
+                                json?.optString(key)?.takeIf { it.isNotBlank() && it.lowercase() != "ok" && it.lowercase() != "success" }
+                            }
+                            ?: json?.optString("status")?.takeIf { it.isNotBlank() && it.lowercase() != "ok" && it.lowercase() != "success" }
+                            ?: run {
+                                if (body.isNotBlank() && !body.trim().startsWith("{")) body.take(2000) else "Operation accepted (HTTP ${response.code})"
+                            }
                     } else {
                         NovaSecurityGuard.sanitizeErrorForUser(response.code)
                     }
