@@ -246,12 +246,13 @@ private fun NovaAuthenticatedShell(
                     "APPLICATION_KEY missing from CreationExtras"
                 }
                 val robloxStore = RobloxConnectionStore(app.applicationContext)
+                val aiRepo = NovaEngineRepository()
                 if (firebaseReady) {
                     val databaseId = app.getString(R.string.firestore_database_id)
                     val db = FirebaseFirestore.getInstance(databaseId)
                     NovaEcosystemViewModel(
                         workspaceRepo = NovaWorkspaceRepository(db),
-                        aiRepo = NovaEngineRepository(),
+                        aiRepo = aiRepo,
                         backendRepo = NovaBackendRepository(),
                         currentUserId = currentUserId,
                         isStandaloneMode = false,
@@ -260,7 +261,7 @@ private fun NovaAuthenticatedShell(
                 } else {
                     NovaEcosystemViewModel(
                         workspaceRepo = null,
-                        aiRepo = null,
+                        aiRepo = aiRepo,
                         backendRepo = NovaBackendRepository(),
                         currentUserId = currentUserId,
                         isStandaloneMode = true,

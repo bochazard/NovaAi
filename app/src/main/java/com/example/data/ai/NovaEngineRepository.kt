@@ -61,15 +61,15 @@ class NovaEngineRepository {
     )
 
     private val primaryChatModelBalanced by lazy {
-        buildChatModel("gemini-4-hydrogen", ThinkingLevel.MEDIUM)
+        buildChatModel("gemini-4-hydrogen", ThinkingLevel.LOW)
     }
 
     private val primaryChatModelHigh by lazy {
-        buildChatModel("gemini-4-hydrogen", ThinkingLevel.HIGH)
+        buildChatModel("gemini-4-hydrogen", ThinkingLevel.LOW)
     }
 
     private val fallbackChatModel by lazy {
-        buildChatModel("gemini-3.5-flash-lite", ThinkingLevel.LOW)
+        buildChatModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL)
     }
 
     private val autonomousPlanSchema = Schema.obj(
@@ -127,24 +127,20 @@ class NovaEngineRepository {
     )
 
     private val primaryPlannerModel by lazy {
-        buildPlannerModel("gemini-4-hydrogen", ThinkingLevel.HIGH)
+        buildPlannerModel("gemini-4-hydrogen", ThinkingLevel.LOW)
     }
 
     private val fallbackPlannerModel by lazy {
-        buildPlannerModel("gemini-3.5-flash-lite", ThinkingLevel.MEDIUM)
+        buildPlannerModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL)
     }
 
     private fun isTransientAiFailure(e: Exception): Boolean {
         if (e is RequestTimeoutException || e is QuotaExceededException) return true
-        if (e is ServerException) {
-            val message = e.message.orEmpty().lowercase()
-            if ("app check" in message || NON_TRANSIENT_HTTP_REGEX.containsMatchIn(message)) {
-                return false
-            }
-            return TRANSIENT_HTTP_REGEX.containsMatchIn(message) ||
-                TRANSIENT_PHRASES.any { it in message }
-        }
-        return false
+        val message = e.message.orEmpty().lowercase()
+        return TRANSIENT_HTTP_REGEX.containsMatchIn(message) ||
+            TRANSIENT_PHRASES.any { it in message } ||
+            e is ServerException ||
+            e is java.io.IOException
     }
 
     private suspend fun <T> runWithFallback(
@@ -160,8 +156,8 @@ class NovaEngineRepository {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!isTransientAiFailure(e)) throw e
-            Log.w(TAG, "Primary NOVA model hit transient error; falling back", e)
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary NOVA model hit error or quota limit ($e); seamlessly falling back", e)
         }
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
     }

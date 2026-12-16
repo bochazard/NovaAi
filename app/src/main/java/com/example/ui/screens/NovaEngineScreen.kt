@@ -241,8 +241,9 @@ private fun ReasoningChatBody(
     val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)
 
     LaunchedEffect(messages.size, streamState, imeBottomPx > 0) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.size - 1)
+        val totalCount = messages.size + if (streamState !is EngineStreamState.Idle) 1 else 0
+        if (totalCount > 0) {
+            listState.animateScrollToItem(totalCount - 1)
         }
     }
 

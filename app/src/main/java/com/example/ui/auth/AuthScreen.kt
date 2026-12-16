@@ -111,7 +111,7 @@ private fun resolveDefaultWebClientId(context: Context): String? {
         val resolved = context.getString(resId).takeIf { it.isNotBlank() }
         if (resolved != null) return resolved
     }
-    return "479900078060-6f3830fa8vntraigedng1flr42uapppc.apps.googleusercontent.com"
+    return "479900078060-inndgqvr989j3jcov4sn0gpabk46efvs.apps.googleusercontent.com"
 }
 
 fun attemptAutoSignIn(

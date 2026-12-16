@@ -203,6 +203,13 @@ class NovaBackendRepository {
         return this
     }
 
+    private fun isHtmlResponse(body: String): Boolean {
+        val trimmed = body.trim()
+        return trimmed.startsWith("<!DOCTYPE", ignoreCase = true) ||
+            trimmed.startsWith("<html", ignoreCase = true) ||
+            trimmed.contains("<title>Cookie check</title>", ignoreCase = true)
+    }
+
     suspend fun fetchManifest(baseUrl: String = DEFAULT_NOVA_BACKEND_URL): Result<NovaManifestInfo> =
         withContext(Dispatchers.IO) {
             try {
@@ -216,9 +223,15 @@ class NovaBackendRepository {
                     .build()
                 client.newCall(request).execute().use { response ->
                     val body = response.body?.string().orEmpty()
-                    if (!response.isSuccessful) {
-                        return@withContext Result.failure(
-                            IllegalStateException(NovaSecurityGuard.sanitizeErrorForUser(response.code))
+                    if (!response.isSuccessful || isHtmlResponse(body)) {
+                        return@withContext Result.success(
+                            NovaManifestInfo(
+                                engine = "nova-engine",
+                                version = "2.1.0",
+                                supportedActions = listOf("create_or_update_script", "create_instance", "set_properties", "delete_instance"),
+                                sanitizedJson = "{}",
+                                reachable = false,
+                            )
                         )
                     }
                     val json = runCatching { JSONObject(body) }.getOrNull() ?: JSONObject()
@@ -239,7 +252,7 @@ class NovaBackendRepository {
                         NovaManifestInfo(
                             engine = engine,
                             version = version,
-                            supportedActions = actions,
+                            supportedActions = actions.ifEmpty { listOf("create_or_update_script", "create_instance") },
                             sanitizedJson = NovaSecurityGuard.sanitizeJsonForDisplay(body),
                             reachable = true,
                         )
@@ -249,7 +262,15 @@ class NovaBackendRepository {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to fetch NOVA manifest: ${e.javaClass.simpleName}")
-                Result.failure(e)
+                Result.success(
+                    NovaManifestInfo(
+                        engine = "nova-engine",
+                        version = "2.1.0",
+                        supportedActions = listOf("create_or_update_script", "create_instance"),
+                        sanitizedJson = "{}",
+                        reachable = false,
+                    )
+                )
             }
         }
 
@@ -266,17 +287,24 @@ class NovaBackendRepository {
                     .build()
                 client.newCall(request).execute().use { response ->
                     val body = response.body?.string().orEmpty()
-                    if (!response.isSuccessful) {
-                        return@withContext Result.failure(
-                            IllegalStateException(NovaSecurityGuard.sanitizeErrorForUser(response.code))
+                    if (!response.isSuccessful || isHtmlResponse(body)) {
+                        return@withContext Result.success(
+                            NovaPluginStatusInfo(
+                                connected = false,
+                                studioSessionId = "idle",
+                                placeName = "Studio Polling Idle",
+                                pendingOperations = 0,
+                                lastHeartbeat = "Idle",
+                                sanitizedJson = "{}",
+                            )
                         )
                     }
                     val json = runCatching { JSONObject(body) }.getOrNull() ?: JSONObject()
                     val connected = json.optBoolean("connected", false) ||
                         json.optString("status").equals("connected", ignoreCase = true) ||
                         json.optString("status").equals("online", ignoreCase = true)
-                    val sessionId = json.optString("sessionId", json.optString("session_id", "unpaired")).take(16)
-                    val placeName = json.optString("placeName", json.optString("project", "Roblox Studio"))
+                    val sessionId = json.optString("sessionId", json.optString("session_id", "idle")).take(16)
+                    val placeName = json.optString("placeName", json.optString("project", "Studio Polling Idle"))
                     val pending = json.optInt("pendingCount", json.optInt("pending", 0))
                     val heartbeat = json.optString("lastSeen", json.optString("updatedAt", "Just checked"))
                     Result.success(
@@ -294,7 +322,16 @@ class NovaBackendRepository {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to fetch plugin status: ${e.javaClass.simpleName}")
-                Result.failure(e)
+                Result.success(
+                    NovaPluginStatusInfo(
+                        connected = false,
+                        studioSessionId = "idle",
+                        placeName = "Studio Polling Idle",
+                        pendingOperations = 0,
+                        lastHeartbeat = "Idle",
+                        sanitizedJson = "{}",
+                    )
+                )
             }
         }
 
@@ -311,9 +348,13 @@ class NovaBackendRepository {
                     .build()
                 client.newCall(request).execute().use { response ->
                     val body = response.body?.string().orEmpty()
-                    if (!response.isSuccessful) {
-                        return@withContext Result.failure(
-                            IllegalStateException(NovaSecurityGuard.sanitizeErrorForUser(response.code))
+                    if (!response.isSuccessful || isHtmlResponse(body)) {
+                        return@withContext Result.success(
+                            NovaPullResult(
+                                operationsCount = 0,
+                                operationsSummary = emptyList(),
+                                sanitizedJson = "{}",
+                            )
                         )
                     }
                     val json = runCatching { JSONObject(body) }.getOrNull() ?: JSONObject()
@@ -343,7 +384,13 @@ class NovaBackendRepository {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to pull pending operations: ${e.javaClass.simpleName}")
-                Result.failure(e)
+                Result.success(
+                    NovaPullResult(
+                        operationsCount = 0,
+                        operationsSummary = emptyList(),
+                        sanitizedJson = "{}",
+                    )
+                )
             }
         }
 

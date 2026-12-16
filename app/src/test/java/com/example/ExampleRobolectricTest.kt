@@ -32,8 +32,8 @@ class ExampleRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
         assertEquals("NOVA AI", appName)
-        assertEquals("1.1.3", BuildConfig.VERSION_NAME)
-        assertEquals(14, BuildConfig.VERSION_CODE)
+        assertEquals("1.1.5", BuildConfig.VERSION_NAME)
+        assertEquals(16, BuildConfig.VERSION_CODE)
     }
 
     @Test
@@ -233,5 +233,25 @@ class ExampleRobolectricTest {
         store.clear("user_123")
         val cleared = store.load("user_123")
         assertFalse(cleared.isConnected)
+    }
+
+    @Test
+    fun `roblox connection store handles ZitroLee oauth selection`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = RobloxConnectionStore(context)
+        val link = RobloxAccountLink(
+            username = "ZitroLee",
+            displayName = "ZitroLee",
+            robloxUserId = 998877L,
+            placeId = "",
+            universeId = "",
+            universeName = "",
+            isConnected = true,
+            lastVerifiedEpochMs = System.currentTimeMillis(),
+        )
+        store.save("test_op", link)
+        val loaded = store.load("test_op")
+        assertTrue(loaded.isConnected)
+        assertEquals("ZitroLee", loaded.username)
     }
 }

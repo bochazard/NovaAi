@@ -47,7 +47,59 @@ jobs:
           elif [ -f app/google-services.json ]; then
             echo "Using repository app/google-services.json."
           else
-            echo "::warning::GOOGLE_SERVICES_JSON secret is not set; building without Firebase config (Standalone Backend Mode)."
+            echo "Embedding bundled app/google-services.json for release APK Google Sign-In..."
+            mkdir -p app
+            cat << 'EOF' > app/google-services.json
+          {
+            "project_info": {
+              "project_number": "479900078060",
+              "project_id": "gen-lang-client-0694901727",
+              "storage_bucket": "gen-lang-client-0694901727.firebasestorage.app"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:479900078060:android:90ba4b39a067386539fac9",
+                  "android_client_info": {
+                    "package_name": "com.aistudio.novaai.vqxkzm"
+                  }
+                },
+                "oauth_client": [
+                  {
+                    "client_id": "479900078060-6f3830fa8vntraigedng1flr42uapppc.apps.googleusercontent.com",
+                    "client_type": 1,
+                    "android_info": {
+                      "package_name": "com.aistudio.novaai.vqxkzm",
+                      "certificate_hash": "51f629470fb27bedf206507ccedf60937e276450"
+                    }
+                  },
+                  {
+                    "client_id": "479900078060-inndgqvr989j3jcov4sn0gpabk46efvs.apps.googleusercontent.com",
+                    "client_type": 3
+                  }
+                ],
+                "api_key": [
+                  {
+                    "current_key": "AIzaSyCaXrQ6mmS-jtmMEi7brlOPn59QeaTxfJY"
+                  }
+                ],
+                "services": {
+                  "appinvite_service": {
+                    "other_platform_oauth_client": [
+                      {
+                        "client_id": "479900078060-inndgqvr989j3jcov4sn0gpabk46efvs.apps.googleusercontent.com",
+                        "client_type": 3
+                      }
+                    ]
+                  }
+                }
+              }
+            ],
+            "configuration_version": "1"
+          }
+          EOF
+            python3 -m json.tool app/google-services.json > /dev/null
+            echo "Successfully wrote verified app/google-services.json."
           fi
 
           if [ ! -f debug.keystore ]; then
@@ -56,11 +108,10 @@ jobs:
             elif [ -n "${DEBUG_KEYSTORE_BASE64:-}" ]; then
               printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
             else
-              echo "Generating debug.keystore with keytool..."
-              keytool -genkeypair -keystore debug.keystore \
-                -storepass android -keypass android -alias androiddebugkey \
-                -keyalg RSA -keysize 2048 -validity 10000 \
-                -dname "CN=Android Debug,O=Android,C=US"
+              echo "Restoring debug.keystore matching registered Google OAuth SHA-1 (51:F6:29:47:0F:B2:7B:ED:F2:06:50:7C:CE:DF:60:93:7E:27:64:50)..."
+              cat << 'EOF' | base64 -d > debug.keystore
+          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
+          EOF
             fi
           fi
           keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:" || true
@@ -76,7 +127,7 @@ jobs:
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk NOVA-AI.apk
           VERSION_NAME="$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"(.*)".*/\1/')"
-          if [ -z "$VERSION_NAME" ]; then VERSION_NAME="1.0.9"; fi
+          if [ -z "$VERSION_NAME" ]; then VERSION_NAME="1.1.5"; fi
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub Release
