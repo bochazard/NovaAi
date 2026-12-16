@@ -455,31 +455,39 @@ class NovaBackendRepository {
                 client.newCall(request).execute().use { response ->
                     val body = response.body?.string().orEmpty()
                     val json = runCatching { JSONObject(body) }.getOrNull()
-                    val summary = if (response.isSuccessful) {
+                    val trimmedBody = body.trim()
+                    val isHtmlChallenge = trimmedBody.startsWith("<!DOCTYPE", ignoreCase = true) ||
+                        trimmedBody.startsWith("<html", ignoreCase = true) ||
+                        trimmedBody.contains("<title>Cookie check</title>", ignoreCase = true)
+
+                    val isSuccess = response.isSuccessful && !isHtmlChallenge
+                    val summary = if (isSuccess) {
                         listOf("reply", "response", "answer", "content", "message", "summary", "output", "result", "text")
                             .firstNotNullOfOrNull { key ->
                                 json?.optString(key)?.takeIf { it.isNotBlank() && it.lowercase() != "ok" && it.lowercase() != "success" }
                             }
                             ?: json?.optString("status")?.takeIf { it.isNotBlank() && it.lowercase() != "ok" && it.lowercase() != "success" }
                             ?: run {
-                                if (body.isNotBlank() && !body.trim().startsWith("{")) body.take(2000) else "Operation accepted (HTTP ${response.code})"
+                                if (trimmedBody.isNotBlank() && !trimmedBody.startsWith("{")) trimmedBody.take(2000) else "Operation accepted (HTTP ${response.code})"
                             }
+                    } else if (isHtmlChallenge) {
+                        "NOVA Backend security challenge (Cookie check) encountered. Please check your backend URL or authentication."
                     } else {
                         NovaSecurityGuard.sanitizeErrorForUser(response.code)
                     }
-                    val safeBody = if (response.isSuccessful) {
+                    val safeBody = if (isSuccess) {
                         NovaSecurityGuard.sanitizeJsonForDisplay(body)
                     } else {
                         JSONObject()
                             .put("ok", false)
-                            .put("httpCode", response.code)
+                            .put("httpCode", if (isHtmlChallenge) 403 else response.code)
                             .put("message", summary)
                             .toString(2)
                     }
                     Result.success(
                         NovaDispatchResult(
-                            ok = response.isSuccessful,
-                            httpCode = response.code,
+                            ok = isSuccess,
+                            httpCode = if (isHtmlChallenge) 403 else response.code,
                             summary = summary,
                             rawJson = safeBody,
                         )
