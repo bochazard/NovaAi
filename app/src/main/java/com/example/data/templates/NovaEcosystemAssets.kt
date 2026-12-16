@@ -5,49 +5,50 @@ import com.example.data.model.McpToolSpec
 
 object NovaEcosystemAssets {
 
+    // MCP is strictly scoped to non-Roblox-Studio orchestration, codebase, backend API, and read-only telemetry.
+    // Direct Roblox Studio DataModel mutations execute exclusively via NOVA_CONNECT.server.lua (Studio Plugin).
     val mcpTools: List<McpToolSpec> = listOf(
         McpToolSpec(
             name = "nova_prompt",
             category = "NOVA Engine",
-            description = "Send an engineering, math, or architecture prompt directly to NOVA Engine with shared project context.",
+            description = "Send a deep engineering, mathematical, scientific, or architectural prompt to NOVA Engine.",
             requiredParams = listOf("prompt", "mode"),
-            samplePayloadJson = """{"prompt":"Design a modular Luau inventory + DataStoreService system with session locking.","mode":"STUDIO_BUILDER"}""",
+            samplePayloadJson = """{"prompt":"Design a modular server-authoritative inventory and DataStoreService session-lock architecture.","mode":"DEEP_REASONING"}""",
         ),
         McpToolSpec(
-            name = "nova_studio_inspect",
-            category = "NOVA CONNECT",
-            description = "Inspect Roblox Studio Workspace, ReplicatedStorage, ServerScriptService, and StarterGui hierarchy.",
-            requiredParams = listOf("rootPath", "depth"),
-            samplePayloadJson = """{"rootPath":"Workspace","depth":3,"includeProperties":true}""",
+            name = "nova_codebase_analyze",
+            category = "Codebase & Software",
+            description = "Analyze multi-language repositories, diagnose bugs, design refactors, and audit security boundaries via MCP.",
+            requiredParams = listOf("language", "targetPath", "goal"),
+            samplePayloadJson = """{"language":"typescript","targetPath":"src/server.ts","goal":"Audit auth middleware, rate limits, and input validation."}""",
         ),
         McpToolSpec(
-            name = "nova_studio_create_script",
-            category = "NOVA CONNECT",
-            description = "Create or update a Script, LocalScript, or ModuleScript inside Roblox Studio via ChangeHistoryService.",
-            requiredParams = listOf("className", "parentPath", "name", "source"),
-            samplePayloadJson = """{"className":"Script","parentPath":"ServerScriptService","name":"EggSpawnSystem","source":"-- NOVA Engine generated Luau script\nlocal ReplicatedStorage = game:GetService('ReplicatedStorage')\nprint('EggSpawnSystem initialized')"}""",
+            name = "nova_api_orchestrate",
+            category = "Backend & APIs",
+            description = "Orchestrate REST/GraphQL/database workflows, schema migrations, and webhook integrations outside Roblox Studio.",
+            requiredParams = listOf("service", "operation", "payload"),
+            samplePayloadJson = """{"service":"backend-api","operation":"health_and_schema_check","payload":{"strict":true}}""",
         ),
         McpToolSpec(
-            name = "nova_studio_build_instance",
-            category = "NOVA CONNECT",
-            description = "Create and position Instances, Models, Parts, SpawnLocations, or ScreenGuis in Roblox Studio.",
-            requiredParams = listOf("className", "parentPath", "name", "properties"),
-            samplePayloadJson = """{"className":"Part","parentPath":"Workspace","name":"GuardianIslandCore","properties":{"Size":[120,8,120],"Position":[0,4,0],"Anchored":true,"Material":"Grass"}}""",
+            name = "nova_verify_system",
+            category = "Verification",
+            description = "Run automated test verification, static checks, and invariant validation across non-Studio systems.",
+            requiredParams = listOf("suite", "target"),
+            samplePayloadJson = """{"suite":"unit_and_security","target":"all"}""",
         ),
         McpToolSpec(
-            name = "nova_studio_delete_instance",
-            category = "NOVA CONNECT",
-            description = "Remove an instance from Roblox Studio (requires explicit operator confirmation).",
-            requiredParams = listOf("targetPath", "confirmDestructive"),
-            samplePayloadJson = """{"targetPath":"Workspace.ObsoletePart","confirmDestructive":true}""",
-            destructive = true,
+            name = "nova_studio_telemetry_read",
+            category = "Studio Telemetry (Read-Only)",
+            description = "Read Roblox Studio connection status and pending queue telemetry (mutations require the Roblox Studio Plugin).",
+            requiredParams = listOf("includeQueue"),
+            samplePayloadJson = """{"includeQueue":true}""",
         ),
         McpToolSpec(
             name = "nova_project_sync",
             category = "Context Memory",
-            description = "Synchronize workspace context, architectural decisions, and execution logs with NOVA backend.",
+            description = "Synchronize workspace memory, architectural decisions, and audit summaries across clients via MCP.",
             requiredParams = listOf("projectId", "contextSummary"),
-            samplePayloadJson = """{"projectId":"nova-core","contextSummary":"Guardian island + egg spawn + shop UI verified."}""",
+            samplePayloadJson = """{"projectId":"nova-core","contextSummary":"Studio plugin handles Roblox DataModel; MCP handles external tools."}""",
         ),
     )
 
@@ -56,6 +57,7 @@ object NovaEcosystemAssets {
 --[[
     NOVA CONNECT — Official Roblox Studio Plugin
     Engine: NOVA Engine (Unified Ecosystem)
+    Scope: Exclusive Roblox Studio connection & DataModel operations bridge.
     Security: Trusted local handlers only. No arbitrary dynamic code execution.
     Install: Save as a Local Plugin (.lua) in Roblox Studio Plugins folder.
 ]]
@@ -101,7 +103,7 @@ local widgetInfo = DockWidgetPluginGuiInfo.new(
     true, false, 340, 520, 280, 380
 )
 local widget = plugin:CreateDockWidgetPluginGui("NovaConnectWidget", widgetInfo)
-widget.Title = "NOVA CONNECT • Engine 2.1"
+widget.Title = "NOVA CONNECT • Studio Plugin"
 
 local rootFrame = Instance.new("Frame")
 rootFrame.Size = UDim2.fromScale(1, 1)
@@ -372,7 +374,8 @@ end)
 #!/usr/bin/env node
 /**
  * NOVA MCP — Official Model Context Protocol Server
- * Connects external AI clients (Claude Desktop, Cursor, VS Code) to NOVA Engine.
+ * Scope: External AI clients, codebase/API/verification tools, and read-only Studio telemetry.
+ * Note: Roblox Studio DataModel mutations execute strictly through NOVA_CONNECT.server.lua.
  * Transport: stdio JSON-RPC 2.0
  */
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
@@ -410,29 +413,13 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
       inputSchema: { type: "object", properties: {} }
     },
     {
-      name: "nova_studio_status",
-      description: "Check NOVA CONNECT Roblox Studio plugin live session status",
+      name: "nova_studio_telemetry_read",
+      description: "Read-only check of NOVA CONNECT Roblox Studio plugin session and pending queue",
       inputSchema: { type: "object", properties: {} }
     },
     {
-      name: "nova_studio_dispatch",
-      description: "Push a validated Roblox Studio script, instance, or property operation through NOVA Engine",
-      inputSchema: {
-        type: "object",
-        required: ["action", "targetPath"],
-        properties: {
-          action: { type: "string" },
-          targetPath: { type: "string" },
-          name: { type: "string" },
-          className: { type: "string" },
-          source: { type: "string" },
-          properties: { type: "object" }
-        }
-      }
-    },
-    {
       name: "nova_mcp_dispatch",
-      description: "Invoke a central NOVA Engine MCP tool operation",
+      description: "Invoke an authorized NOVA Engine MCP tool for codebase, API, math, or verification tasks",
       inputSchema: {
         type: "object",
         required: ["tool", "arguments"],
@@ -450,10 +437,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
   let data;
   if (name === "nova_manifest") {
     data = await callNova("/api/plugin/manifest");
-  } else if (name === "nova_studio_status") {
-    data = await callNova("/api/roblox/plugin/status");
-  } else if (name === "nova_studio_dispatch") {
-    data = await callNova("/api/roblox/plugin/push-artifact", "POST", args);
+  } else if (name === "nova_studio_telemetry_read") {
+    const [status, pull] = await Promise.all([
+      callNova("/api/roblox/plugin/status"),
+      callNova("/api/roblox/plugin/pull")
+    ]);
+    data = { status, pull };
   } else if (name === "nova_mcp_dispatch") {
     data = await callNova("/api/roblox/plugin/mcp/dispatch", "POST", args);
   } else {

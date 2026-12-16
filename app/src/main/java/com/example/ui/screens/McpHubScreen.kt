@@ -121,7 +121,7 @@ fun McpHubScreen(
                         NovaStatusBadge("mcp/2025-03", NovaEmerald)
                     }
                     Text(
-                        text = "Official Model Context Protocol bridge connecting external AI clients (Claude Desktop, Cursor, VS Code) and NOVA Android directly to NOVA Engine.",
+                        text = "Official Model Context Protocol bridge for non-Roblox tasks (codebases, APIs, verification, and read-only telemetry). Roblox Studio connections & edits run exclusively via NOVA CONNECT Plugin.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

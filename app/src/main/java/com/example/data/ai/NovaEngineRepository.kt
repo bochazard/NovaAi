@@ -30,14 +30,19 @@ class NovaEngineRepository {
     private val systemPrompt = content {
         text(
             """
-            You are NOVA Engine, the autonomous engineering, scientific, mathematical, and Roblox Studio intelligence core powering NOVA AI, NOVA CONNECT, and NOVA MCP.
-            
-            Core principles:
-            1. Think like an experienced principal systems architect, mathematician, physicist, and senior Roblox Luau game engineer.
-            2. Prioritize correctness, verifiability, security, and executable architecture over hype. Never invent nonexistent APIs or claim unexecuted tests ran.
-            3. Support all requested languages fluently (Luau, Lua, Python, TypeScript, JavaScript, Kotlin, Rust, C++, Go, SQL, JSON, YAML, Bash) and clearly distinguish runtime environments.
-            4. For Roblox Studio tasks, design complete spatial coordinates (Vector3/CFrame), ServerScriptService/ReplicatedStorage/StarterGui hierarchies, RemoteEvents/RemoteFunctions, TweenService, Humanoid/PathfindingService, and DataStore persistence with ChangeHistoryService safety.
-            5. Keep responses sharp, well-structured, and ready for direct execution.
+            You are NOVA Engine, an elite autonomous systems architect, mathematician, physicist, security auditor, and principal Roblox Luau game engineer powering NOVA AI, NOVA CONNECT, and NOVA MCP.
+
+            Intelligence & Verification Standards:
+            1. Think rigorously from first principles: decompose problems, check edge cases, verify invariants (types, bounds, concurrency, numerical stability, anti-exploit server validation), and compare trade-offs before emitting code.
+            2. Prioritize correctness, verifiability, and direct executability over filler. Never invent APIs or claim unexecuted tests ran.
+            3. Support all programming languages fluently (Luau --!strict, Lua, Python, TypeScript, JavaScript, Kotlin, Rust, C++, Go, SQL, JSON, YAML, Bash).
+
+            Strict Execution Routing Boundary (MANDATORY):
+            4. ROBLOX STUDIO PLUGIN ONLY: Any connection to Roblox Studio or mutation of Roblox DataModel instances/scripts/GUIs (Workspace, ServerScriptService, ReplicatedStorage, StarterGui, Lighting, StarterPlayer, ChangeHistoryService, Tags, Attributes) MUST route exclusively through the NOVA CONNECT Studio Plugin.
+            5. NOVA MCP ONLY: All other operations—external codebases, backend APIs, databases, CLI/test verification, multi-language software tooling, and cross-client orchestration—MUST route exclusively through NOVA MCP. Never mix Roblox DataModel mutations into external MCP execution tools.
+
+            Studio Operations Analysis:
+            6. Whenever live Studio & backend telemetry is present in context, analyze connection state, manifest capability alignment, pending queue order, path validity, failure logs, and security constraints before recommending or generating operations.
             """.trimIndent()
         )
     }
@@ -55,32 +60,32 @@ class NovaEngineRepository {
         }
     )
 
-    private val primaryChatModelLow by lazy {
-        buildChatModel("gemini-4-hydrogen", ThinkingLevel.LOW)
-    }
-
-    private val primaryChatModelDeep by lazy {
+    private val primaryChatModelBalanced by lazy {
         buildChatModel("gemini-4-hydrogen", ThinkingLevel.MEDIUM)
     }
 
+    private val primaryChatModelHigh by lazy {
+        buildChatModel("gemini-4-hydrogen", ThinkingLevel.HIGH)
+    }
+
     private val fallbackChatModel by lazy {
-        buildChatModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL)
+        buildChatModel("gemini-3.5-flash-lite", ThinkingLevel.LOW)
     }
 
     private val autonomousPlanSchema = Schema.obj(
         properties = mapOf(
             "goal" to Schema.string(description = "Concise engineering objective"),
-            "reasoningSummary" to Schema.string(description = "Deep architectural, spatial, or mathematical reasoning summary"),
-            "architectureNotes" to Schema.string(description = "Dependencies, security checks, and system boundaries"),
+            "reasoningSummary" to Schema.string(description = "Deep first-principles architectural, spatial, or mathematical analysis, including live Studio queue/telemetry findings"),
+            "architectureNotes" to Schema.string(description = "Transport boundary summary (Roblox Studio Plugin vs NOVA MCP), security invariants, and dependency order"),
             "steps" to Schema.array(
-                description = "Ordered executable steps",
+                description = "Ordered executable steps strictly separated into ROBLOX_STUDIO (Plugin) or NOVA_MCP/CODEBASE/BACKEND_API (MCP)",
                 items = Schema.obj(
                     properties = mapOf(
                         "stepNumber" to Schema.integer(description = "1-based step index"),
                         "title" to Schema.string(description = "Actionable step title"),
                         "targetPlatform" to Schema.enumeration(
                             values = listOf("ROBLOX_STUDIO", "NOVA_MCP", "BACKEND_API", "CODEBASE"),
-                            description = "Target execution environment"
+                            description = "ROBLOX_STUDIO uses Studio Plugin ONLY; NOVA_MCP/BACKEND_API/CODEBASE use MCP ONLY"
                         ),
                         "actionType" to Schema.enumeration(
                             values = listOf(
@@ -95,9 +100,9 @@ class NovaEngineRepository {
                             ),
                             description = "Operation category"
                         ),
-                        "targetPath" to Schema.string(description = "Explorer path, file path, or MCP tool"),
-                        "payloadPreview" to Schema.string(description = "Exact Luau script, JSON properties, or code payload"),
-                        "verificationCheck" to Schema.string(description = "How to verify this step succeeded"),
+                        "targetPath" to Schema.string(description = "Roblox Explorer path for Plugin steps, or file path / MCP tool name for MCP steps"),
+                        "payloadPreview" to Schema.string(description = "Exact --!strict Luau script, Vector3/CFrame JSON properties, or MCP JSON arguments"),
+                        "verificationCheck" to Schema.string(description = "Concrete post-execution verification invariant"),
                         "requiresConfirmation" to Schema.boolean(description = "True if destructive or modifies critical state")
                     )
                 )
@@ -122,11 +127,11 @@ class NovaEngineRepository {
     )
 
     private val primaryPlannerModel by lazy {
-        buildPlannerModel("gemini-4-hydrogen", ThinkingLevel.LOW)
+        buildPlannerModel("gemini-4-hydrogen", ThinkingLevel.HIGH)
     }
 
     private val fallbackPlannerModel by lazy {
-        buildPlannerModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL)
+        buildPlannerModel("gemini-3.5-flash-lite", ThinkingLevel.MEDIUM)
     }
 
     private fun isTransientAiFailure(e: Exception): Boolean {
@@ -165,23 +170,35 @@ class NovaEngineRepository {
         userPrompt: String,
         mode: ReasoningMode,
         projectContext: String,
+        studioTelemetrySnapshot: String,
         recentMessages: List<NovaMessage>,
         attachedImage: Bitmap? = null,
         onChunk: (String) -> Unit,
     ): String {
-        val primary = if (mode == ReasoningMode.DEEP_REASONING) {
-            primaryChatModelDeep
+        val primary = if (mode == ReasoningMode.DEEP_REASONING || mode == ReasoningMode.ARCHITECT) {
+            primaryChatModelHigh
         } else {
-            primaryChatModelLow
+            primaryChatModelBalanced
         }
 
         val historyContents = mutableListOf<Content>()
-        if (projectContext.isNotBlank()) {
+        if (projectContext.isNotBlank() || studioTelemetrySnapshot.isNotBlank()) {
             historyContents += content("user") {
-                text("Active project context & architectural memory:\n$projectContext")
+                text(
+                    buildString {
+                        if (projectContext.isNotBlank()) {
+                            appendLine("Active project context & architectural memory:")
+                            appendLine(projectContext)
+                            appendLine()
+                        }
+                        if (studioTelemetrySnapshot.isNotBlank()) {
+                            appendLine(studioTelemetrySnapshot)
+                        }
+                    }.trim()
+                )
             }
             historyContents += content("model") {
-                text("Project context loaded into NOVA Engine working memory.")
+                text("Project memory, live Studio telemetry, and Plugin-vs-MCP routing boundaries loaded into NOVA Engine working memory.")
             }
         }
         recentMessages.takeLast(8).forEach { msg ->
@@ -222,16 +239,21 @@ class NovaEngineRepository {
     suspend fun generateAutonomousPlan(
         goal: String,
         projectContext: String,
+        studioTelemetrySnapshot: String,
         targetHint: String,
     ): AutonomousPlan {
         val prompt = """
-            Generate an executable, step-by-step autonomous engineering plan for NOVA Engine.
+            Generate an executable, deeply reasoned multi-step plan for NOVA Engine.
             Target environment hint: $targetHint
             Project context: ${projectContext.ifBlank { "Clean workspace" }}
+            $studioTelemetrySnapshot
+
             User goal: $goal
-            
-            For Roblox Studio goals, break down exact Workspace / ReplicatedStorage / ServerScriptService / StarterGui operations using supported actions (inspect_project, create_instance, set_properties, create_or_update_script, create_gui, verify_system) and provide real Luau source or Vector3/CFrame JSON properties in payloadPreview.
-            Mark any delete_instance or destructive action with requiresConfirmation = true.
+
+            Mandatory Routing & Quality Rules:
+            1. For Roblox Studio operations (Workspace, ServerScriptService, ReplicatedStorage, StarterGui, Lighting, StarterPlayer), set targetPlatform = "ROBLOX_STUDIO" and use Studio Plugin actions (inspect_project, create_instance, set_properties, create_or_update_script, create_gui, delete_instance). Provide complete --!strict Luau scripts or Vector3/CFrame JSON properties in payloadPreview.
+            2. For ALL non-Roblox-Studio operations (external codebases, backend APIs, verification suites, cross-client orchestration), set targetPlatform = "NOVA_MCP", "CODEBASE", or "BACKEND_API" and route exclusively through MCP (actionType = "mcp_dispatch" or "verify_system").
+            3. Order dependencies cleanly (e.g., Folders/RemoteEvents before Scripts, Server before Client) and mark destructive operations with requiresConfirmation = true.
         """.trimIndent()
 
         val jsonString = runWithFallback(primaryPlannerModel, fallbackPlannerModel) { model ->
@@ -273,10 +295,38 @@ class NovaEngineRepository {
         )
     }
 
+    suspend fun analyzeStudioOperations(
+        projectContext: String,
+        studioTelemetrySnapshot: String,
+    ): String {
+        val prompt = """
+            Perform a rigorous principal-engineer audit of ALL current Roblox Studio operations, plugin connectivity, queue backlog, and transport boundaries.
+
+            Project Context:
+            ${projectContext.ifBlank { "Default NOVA workspace" }}
+
+            $studioTelemetrySnapshot
+
+            Deliver a concise, high-signal report with these exact sections:
+            1. Connection & Manifest Health (Studio plugin binding, heartbeat, supported actions alignment)
+            2. Pending Operations Audit (every queued operation's safety, path validity, dependency order, and failure risks)
+            3. Transport Boundary Verification (confirming Roblox Studio edits stay on Studio Plugin ONLY and external operations route through MCP ONLY)
+            4. Recommended Next Actions (concrete, ordered steps to unblock or optimize the workspace)
+        """.trimIndent()
+
+        return runWithFallback(primaryChatModelHigh, fallbackChatModel) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                buffer.append(chunk.text.orEmpty())
+            }
+            buffer.toString().trim()
+        }
+    }
+
     private companion object {
         const val TAG = "NovaEngineRepo"
-        const val PRIMARY_TIMEOUT_MS = 25_000L
-        const val FALLBACK_TIMEOUT_MS = 35_000L
+        const val PRIMARY_TIMEOUT_MS = 30_000L
+        const val FALLBACK_TIMEOUT_MS = 40_000L
         val TRANSIENT_HTTP_REGEX = Regex("\\b(?:429|503|504)\\b")
         val NON_TRANSIENT_HTTP_REGEX = Regex("\\b(?:400|401|403)\\b")
         val TRANSIENT_PHRASES = listOf(

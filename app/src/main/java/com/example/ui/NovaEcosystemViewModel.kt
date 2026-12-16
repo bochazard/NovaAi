@@ -22,6 +22,8 @@ import com.example.data.remote.NovaManifestInfo
 import com.example.data.remote.NovaPluginStatusInfo
 import com.example.data.remote.NovaPullResult
 import com.example.data.remote.NovaSecurityGuard
+import com.example.data.routing.ExecutionChannel
+import com.example.data.routing.NovaExecutionRouter
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -31,13 +33,13 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
@@ -71,10 +73,11 @@ data class BackendState(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class NovaEcosystemViewModel(
-    private val workspaceRepo: NovaWorkspaceRepository,
-    private val aiRepo: NovaEngineRepository,
+    private val workspaceRepo: NovaWorkspaceRepository?,
+    private val aiRepo: NovaEngineRepository?,
     private val backendRepo: NovaBackendRepository,
     val currentUserId: String,
+    val isStandaloneMode: Boolean = workspaceRepo == null,
 ) : ViewModel() {
 
     private val _selectedProjectId = MutableStateFlow<String?>(null)
@@ -95,10 +98,32 @@ class NovaEcosystemViewModel(
     private val _mcpDispatchState = MutableStateFlow<UiState<NovaDispatchResult>?>(null)
     val mcpDispatchState: StateFlow<UiState<NovaDispatchResult>?> = _mcpDispatchState.asStateFlow()
 
+    private val _studioAnalysisState = MutableStateFlow<UiState<String>?>(null)
+    val studioAnalysisState: StateFlow<UiState<String>?> = _studioAnalysisState.asStateFlow()
+
     private val _bannerFeedback = MutableStateFlow<String?>(null)
     val bannerFeedback: StateFlow<String?> = _bannerFeedback.asStateFlow()
 
-    val projectsState: StateFlow<UiState<List<NovaProject>>> = workspaceRepo.observeProjects(currentUserId)
+    // In-memory state used only when running standalone without Firebase config
+    private val localProjects = MutableStateFlow(
+        listOf(
+            NovaProject(
+                id = LOCAL_DEFAULT_PROJECT_ID,
+                userId = currentUserId,
+                name = "NOVA Core Workspace",
+                description = "Direct HTTPS NOVA backend, Studio Connect & MCP workspace",
+                platform = ProjectPlatform.ROBLOX_STUDIO.name,
+                contextSummary = "Roblox Studio + MCP engineering workspace powered by NOVA Engine.",
+                backendUrl = DEFAULT_NOVA_BACKEND_URL,
+            )
+        )
+    )
+    private val localMessagesByProject = MutableStateFlow<Map<String, List<NovaMessage>>>(emptyMap())
+    private val localAuditLogsByProject = MutableStateFlow<Map<String, List<NovaAuditLog>>>(emptyMap())
+
+    val projectsState: StateFlow<UiState<List<NovaProject>>> = (
+        workspaceRepo?.observeProjects(currentUserId) ?: localProjects
+    )
         .map<List<NovaProject>, UiState<List<NovaProject>>> { list ->
             if (_selectedProjectId.value == null && list.isNotEmpty()) {
                 _selectedProjectId.value = list.first().id
@@ -114,7 +139,7 @@ class NovaEcosystemViewModel(
             if (firestoreError == null && error is CancellationException) throw error
             val root = firestoreError ?: error
             Log.w(TAG, "Error observing projects", root)
-            emit(UiState.Error(root.message ?: "Failed to load NOVA projects"))
+            emit(UiState.Error(NovaSecurityGuard.sanitizeExceptionMessage(root, "Failed to load NOVA projects")))
         }
         .stateIn(
             scope = viewModelScope,
@@ -126,7 +151,7 @@ class NovaEcosystemViewModel(
         .flatMapLatest { projectId ->
             if (projectId.isNullOrBlank()) {
                 flowOf(UiState.Success(emptyList()))
-            } else {
+            } else if (workspaceRepo != null) {
                 workspaceRepo.observeMessages(currentUserId, projectId)
                     .map<List<NovaMessage>, UiState<List<NovaMessage>>> { UiState.Success(it) }
                     .catch { error ->
@@ -136,8 +161,10 @@ class NovaEcosystemViewModel(
                         if (firestoreError == null && error is CancellationException) throw error
                         val root = firestoreError ?: error
                         Log.w(TAG, "Error observing messages", root)
-                        emit(UiState.Error(root.message ?: "Failed to load conversation history"))
+                        emit(UiState.Error(NovaSecurityGuard.sanitizeExceptionMessage(root, "Failed to load conversation history")))
                     }
+            } else {
+                localMessagesByProject.map { map -> UiState.Success(map[projectId].orEmpty()) }
             }
         }
         .stateIn(
@@ -150,7 +177,7 @@ class NovaEcosystemViewModel(
         .flatMapLatest { projectId ->
             if (projectId.isNullOrBlank()) {
                 flowOf(UiState.Success(emptyList()))
-            } else {
+            } else if (workspaceRepo != null) {
                 workspaceRepo.observeAuditLogs(currentUserId, projectId)
                     .map<List<NovaAuditLog>, UiState<List<NovaAuditLog>>> { UiState.Success(it) }
                     .catch { error ->
@@ -160,8 +187,10 @@ class NovaEcosystemViewModel(
                         if (firestoreError == null && error is CancellationException) throw error
                         val root = firestoreError ?: error
                         Log.w(TAG, "Error observing audit logs", root)
-                        emit(UiState.Error(root.message ?: "Failed to load audit logs"))
+                        emit(UiState.Error(NovaSecurityGuard.sanitizeExceptionMessage(root, "Failed to load audit logs")))
                     }
+            } else {
+                localAuditLogsByProject.map { map -> UiState.Success(map[projectId].orEmpty()) }
             }
         }
         .stateIn(
@@ -171,12 +200,16 @@ class NovaEcosystemViewModel(
         )
 
     init {
-        viewModelScope.launch {
-            workspaceRepo.ensureDefaultProject(currentUserId).onSuccess { id ->
-                if (_selectedProjectId.value == null) {
-                    _selectedProjectId.value = id
+        if (workspaceRepo != null) {
+            viewModelScope.launch {
+                workspaceRepo.ensureDefaultProject(currentUserId).onSuccess { id ->
+                    if (_selectedProjectId.value == null) {
+                        _selectedProjectId.value = id
+                    }
                 }
             }
+        } else {
+            _selectedProjectId.value = LOCAL_DEFAULT_PROJECT_ID
         }
         refreshBackendTelemetry()
     }
@@ -203,6 +236,80 @@ class NovaEcosystemViewModel(
         _backendState.update { it.copy(autoReconnect = enabled) }
     }
 
+    fun startNewChatSession() {
+        _engineStreamState.value = EngineStreamState.Idle
+        _planState.value = PlanUiState.Idle
+        if (workspaceRepo == null) {
+            val projectId = activeProject()?.id ?: return
+            localMessagesByProject.update { it + (projectId to emptyList()) }
+        } else {
+            _bannerFeedback.value = "Create a workspace or continue in this project thread."
+        }
+    }
+
+    private suspend fun recordMessage(
+        projectId: String,
+        role: String,
+        mode: ReasoningMode,
+        content: String,
+        codeSnippet: String = "",
+        codeLanguage: String = "",
+    ) {
+        if (workspaceRepo != null) {
+            workspaceRepo.addMessage(
+                projectId = projectId,
+                role = role,
+                mode = mode,
+                content = content,
+                codeSnippet = codeSnippet,
+                codeLanguage = codeLanguage,
+            )
+        } else {
+            val msg = NovaMessage(
+                id = UUID.randomUUID().toString(),
+                userId = currentUserId,
+                projectId = projectId,
+                role = role,
+                mode = mode.name,
+                content = content,
+                codeSnippet = codeSnippet,
+                codeLanguage = codeLanguage,
+            )
+            localMessagesByProject.update { current ->
+                val existing = current[projectId].orEmpty()
+                current + (projectId to (existing + msg))
+            }
+        }
+    }
+
+    private suspend fun recordAudit(
+        projectId: String,
+        channel: AuditChannel,
+        action: String,
+        target: String,
+        status: AuditStatus,
+        detail: String,
+    ) {
+        if (workspaceRepo != null) {
+            workspaceRepo.logAudit(projectId, channel, action, target, status, detail)
+        } else {
+            val log = NovaAuditLog(
+                id = UUID.randomUUID().toString(),
+                userId = currentUserId,
+                projectId = projectId,
+                channel = channel.name,
+                action = action,
+                target = target,
+                status = status.name,
+                detail = detail,
+            )
+            localAuditLogsByProject.update { current ->
+                val existing = current[projectId].orEmpty()
+                current + (projectId to (listOf(log) + existing).take(40))
+            }
+        }
+    }
+
     fun sendEnginePrompt(prompt: String, attachedImage: Bitmap? = null) {
         val trimmed = prompt.trim()
         if (trimmed.isEmpty()) return
@@ -215,7 +322,7 @@ class NovaEcosystemViewModel(
 
         viewModelScope.launch {
             _engineStreamState.value = EngineStreamState.Thinking
-            workspaceRepo.addMessage(
+            recordMessage(
                 projectId = project.id,
                 role = "USER",
                 mode = mode,
@@ -223,23 +330,48 @@ class NovaEcosystemViewModel(
             )
 
             try {
-                val reply = aiRepo.streamReasoningTurn(
-                    userPrompt = trimmed,
-                    mode = mode,
-                    projectContext = project.contextSummary,
-                    recentMessages = recentHistory,
-                    attachedImage = attachedImage,
-                    onChunk = { partial ->
-                        _engineStreamState.value = EngineStreamState.Streaming(partial)
+                val telemetrySnapshot = buildLiveTelemetrySnapshot()
+                val reply: String = if (aiRepo != null) {
+                    aiRepo.streamReasoningTurn(
+                        userPrompt = trimmed,
+                        mode = mode,
+                        projectContext = project.contextSummary,
+                        studioTelemetrySnapshot = telemetrySnapshot,
+                        recentMessages = recentHistory,
+                        attachedImage = attachedImage,
+                        onChunk = { partial ->
+                            _engineStreamState.value = EngineStreamState.Streaming(partial)
+                        }
+                    )
+                } else {
+                    val backendUrl = project.backendUrl.ifBlank { DEFAULT_NOVA_BACKEND_URL }
+                    val enrichedContext = buildString {
+                        if (project.contextSummary.isNotBlank()) {
+                            appendLine(project.contextSummary)
+                            appendLine()
+                        }
+                        append(telemetrySnapshot)
+                    }.take(3500)
+                    val backendResult = backendRepo.sendPluginChat(
+                        baseUrl = backendUrl,
+                        projectId = project.id,
+                        message = "[${mode.name}] $trimmed",
+                        contextSummary = enrichedContext,
+                    )
+                    val dispatch = backendResult.getOrElse { throw it }
+                    if (!dispatch.ok) {
+                        throw IllegalStateException(dispatch.summary)
                     }
-                )
+                    dispatch.summary
+                }
+
                 if (reply.isBlank()) {
                     _engineStreamState.value = EngineStreamState.Error("NOVA Engine returned an empty response.")
                     return@launch
                 }
 
                 val extractedCode = extractFirstCodeBlock(reply)
-                workspaceRepo.addMessage(
+                recordMessage(
                     projectId = project.id,
                     role = "NOVA",
                     mode = mode,
@@ -247,7 +379,7 @@ class NovaEcosystemViewModel(
                     codeSnippet = extractedCode.second,
                     codeLanguage = extractedCode.first,
                 )
-                workspaceRepo.logAudit(
+                recordAudit(
                     projectId = project.id,
                     channel = AuditChannel.NOVA_ENGINE,
                     action = "reasoning_turn:${mode.name}",
@@ -260,14 +392,14 @@ class NovaEcosystemViewModel(
                 Log.e(TAG, "NOVA Engine reasoning timed out", e)
                 val msg = "NOVA Engine timed out after failover. Please retry with a narrower prompt."
                 _engineStreamState.value = EngineStreamState.Error(msg)
-                workspaceRepo.logAudit(project.id, AuditChannel.NOVA_ENGINE, "reasoning_turn", project.name, AuditStatus.ERROR, msg)
+                recordAudit(project.id, AuditChannel.NOVA_ENGINE, "reasoning_turn", project.name, AuditStatus.ERROR, msg)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "NOVA Engine failed: ${e.javaClass.simpleName}")
                 val msg = NovaSecurityGuard.sanitizeExceptionMessage(e, "NOVA Engine inference failed.")
                 _engineStreamState.value = EngineStreamState.Error(msg)
-                workspaceRepo.logAudit(project.id, AuditChannel.NOVA_ENGINE, "reasoning_turn", project.name, AuditStatus.ERROR, msg)
+                recordAudit(project.id, AuditChannel.NOVA_ENGINE, "reasoning_turn", project.name, AuditStatus.ERROR, msg)
             }
         }
     }
@@ -277,16 +409,24 @@ class NovaEcosystemViewModel(
         if (trimmed.isEmpty()) return
         val project = activeProject() ?: return
 
+        if (aiRepo == null) {
+            _planState.value = PlanUiState.Error(
+                "Autonomous structured planning requires Firebase AI Logic (bundle google-services.json in the build or use the NOVA CONNECT / MCP tabs)."
+            )
+            return
+        }
+
         viewModelScope.launch {
             _planState.value = PlanUiState.Loading
             try {
                 val plan = aiRepo.generateAutonomousPlan(
                     goal = trimmed,
                     projectContext = project.contextSummary,
+                    studioTelemetrySnapshot = buildLiveTelemetrySnapshot(),
                     targetHint = targetHint,
                 )
                 _planState.value = PlanUiState.Ready(plan)
-                workspaceRepo.logAudit(
+                recordAudit(
                     projectId = project.id,
                     channel = AuditChannel.NOVA_ENGINE,
                     action = "autonomous_plan",
@@ -311,45 +451,186 @@ class NovaEcosystemViewModel(
     fun dispatchPlanStepToStudio(step: AutonomousPlanStep) {
         val project = activeProject() ?: return
         val backendUrl = project.backendUrl.ifBlank { DEFAULT_NOVA_BACKEND_URL }
+        val routeDecision = NovaExecutionRouter.routeStep(step)
         viewModelScope.launch {
-            val action = when (step.actionType) {
-                "create_or_update_script" -> "create_or_update_script"
-                "set_properties" -> "set_properties"
-                "delete_instance" -> "delete_instance"
-                else -> "create_instance"
-            }
-            val result = backendRepo.pushStudioArtifact(
-                baseUrl = backendUrl,
-                action = action,
-                targetPath = step.targetPath,
-                name = step.title.replace(" ", "_").take(40),
-                className = if (action == "create_or_update_script") "Script" else "Folder",
-                sourceOrPropertiesJson = step.payloadPreview,
-                projectId = project.id,
-            )
-            result.onSuccess { dispatch ->
-                _backendState.update { it.copy(lastDispatch = dispatch, error = null) }
-                val status = if (dispatch.ok) AuditStatus.SUCCESS else AuditStatus.ERROR
-                workspaceRepo.logAudit(
-                    projectId = project.id,
-                    channel = AuditChannel.NOVA_CONNECT,
-                    action = action,
-                    target = step.targetPath,
-                    status = status,
-                    detail = "HTTP ${dispatch.httpCode}: ${dispatch.summary}",
-                )
-                _bannerFeedback.value = if (dispatch.ok) {
-                    "Dispatched '${step.title}' to NOVA backend."
-                } else {
-                    "Backend responded HTTP ${dispatch.httpCode}: ${dispatch.summary}"
+            when (routeDecision.channel) {
+                ExecutionChannel.STUDIO_PLUGIN -> {
+                    val result = backendRepo.pushStudioArtifact(
+                        baseUrl = backendUrl,
+                        action = routeDecision.resolvedAction,
+                        targetPath = step.targetPath,
+                        name = step.title.replace(" ", "_").take(40),
+                        className = if (routeDecision.resolvedAction == "create_or_update_script") "Script" else "Folder",
+                        sourceOrPropertiesJson = step.payloadPreview,
+                        projectId = project.id,
+                    )
+                    result.onSuccess { dispatch ->
+                        _backendState.update { it.copy(lastDispatch = dispatch, error = null) }
+                        val status = if (dispatch.ok) AuditStatus.SUCCESS else AuditStatus.ERROR
+                        recordAudit(
+                            projectId = project.id,
+                            channel = AuditChannel.NOVA_CONNECT,
+                            action = routeDecision.resolvedAction,
+                            target = step.targetPath,
+                            status = status,
+                            detail = "Studio Plugin HTTP ${dispatch.httpCode}: ${dispatch.summary}",
+                        )
+                        _bannerFeedback.value = if (dispatch.ok) {
+                            "Queued '${step.title}' for Roblox Studio Plugin."
+                        } else {
+                            "Studio Plugin bridge responded HTTP ${dispatch.httpCode}: ${dispatch.summary}"
+                        }
+                        refreshBackendTelemetry()
+                    }.onFailure { err ->
+                        val msg = NovaSecurityGuard.sanitizeExceptionMessage(err, "Studio Plugin dispatch failed.")
+                        _backendState.update { it.copy(error = msg) }
+                        recordAudit(project.id, AuditChannel.NOVA_CONNECT, routeDecision.resolvedAction, step.targetPath, AuditStatus.ERROR, msg)
+                        _bannerFeedback.value = msg
+                    }
                 }
-            }.onFailure { err ->
-                val msg = NovaSecurityGuard.sanitizeExceptionMessage(err, "Studio dispatch failed.")
-                _backendState.update { it.copy(error = msg) }
-                workspaceRepo.logAudit(project.id, AuditChannel.NOVA_CONNECT, action, step.targetPath, AuditStatus.ERROR, msg)
-                _bannerFeedback.value = msg
+                ExecutionChannel.MCP_PROTOCOL -> {
+                    _mcpDispatchState.value = UiState.Loading
+                    val argsPayload = step.payloadPreview.trim().let { raw ->
+                        if (raw.startsWith("{") && raw.endsWith("}")) {
+                            raw
+                        } else {
+                            org.json.JSONObject()
+                                .put("goal", step.title)
+                                .put("targetPath", step.targetPath)
+                                .put("verification", step.verificationCheck)
+                                .put("payload", raw)
+                                .toString()
+                        }
+                    }
+                    val result = backendRepo.dispatchMcpTool(
+                        baseUrl = backendUrl,
+                        toolName = routeDecision.mcpToolName,
+                        argumentsJson = argsPayload,
+                        projectId = project.id,
+                    )
+                    result.onSuccess { dispatch ->
+                        _mcpDispatchState.value = UiState.Success(dispatch)
+                        val status = if (dispatch.ok) AuditStatus.SUCCESS else AuditStatus.ERROR
+                        recordAudit(
+                            projectId = project.id,
+                            channel = AuditChannel.NOVA_MCP,
+                            action = "mcp:${routeDecision.mcpToolName}",
+                            target = step.targetPath,
+                            status = status,
+                            detail = "MCP HTTP ${dispatch.httpCode}: ${dispatch.summary}",
+                        )
+                        _bannerFeedback.value = if (dispatch.ok) {
+                            "Executed '${step.title}' via NOVA MCP (${routeDecision.mcpToolName})."
+                        } else {
+                            "MCP responded HTTP ${dispatch.httpCode}: ${dispatch.summary}"
+                        }
+                    }.onFailure { err ->
+                        val msg = NovaSecurityGuard.sanitizeExceptionMessage(err, "NOVA MCP dispatch failed.")
+                        _mcpDispatchState.value = UiState.Error(msg)
+                        recordAudit(project.id, AuditChannel.NOVA_MCP, "mcp:${routeDecision.mcpToolName}", step.targetPath, AuditStatus.ERROR, msg)
+                        _bannerFeedback.value = msg
+                    }
+                }
             }
         }
+    }
+
+    fun analyzeAllStudioOperations() {
+        val project = activeProject()
+        val backendUrl = project?.backendUrl?.ifBlank { DEFAULT_NOVA_BACKEND_URL } ?: DEFAULT_NOVA_BACKEND_URL
+        val recentLogs = (auditLogsState.value as? UiState.Success)?.data.orEmpty()
+
+        viewModelScope.launch {
+            _studioAnalysisState.value = UiState.Loading
+            _backendState.update { it.copy(isRefreshing = true, error = null) }
+
+            val manifestRes = backendRepo.fetchManifest(backendUrl)
+            val statusRes = backendRepo.fetchPluginStatus(backendUrl)
+            val pullRes = backendRepo.pullPendingOperations(backendUrl)
+
+            val errors = listOfNotNull(
+                manifestRes.exceptionOrNull()?.let { NovaSecurityGuard.sanitizeExceptionMessage(it, "Manifest check failed.") },
+                statusRes.exceptionOrNull()?.let { NovaSecurityGuard.sanitizeExceptionMessage(it, "Studio status check failed.") },
+                pullRes.exceptionOrNull()?.let { NovaSecurityGuard.sanitizeExceptionMessage(it, "Queue pull failed.") },
+            )
+
+            val updatedManifest = manifestRes.getOrNull() ?: _backendState.value.manifest
+            val updatedStatus = statusRes.getOrNull() ?: _backendState.value.status
+            val updatedPull = pullRes.getOrNull() ?: _backendState.value.pullResult
+            val lastDispatch = _backendState.value.lastDispatch
+
+            _backendState.update {
+                it.copy(
+                    isRefreshing = false,
+                    manifest = updatedManifest,
+                    status = updatedStatus,
+                    pullResult = updatedPull,
+                    error = errors.firstOrNull(),
+                )
+            }
+
+            if (updatedManifest == null && updatedStatus == null && updatedPull == null && errors.isNotEmpty()) {
+                _studioAnalysisState.value = UiState.Error(errors.first())
+                return@launch
+            }
+
+            val telemetrySnapshot = NovaExecutionRouter.buildStudioTelemetrySnapshot(
+                manifest = updatedManifest,
+                status = updatedStatus,
+                pullResult = updatedPull,
+                lastDispatch = lastDispatch,
+                recentAuditLogs = recentLogs,
+            )
+            val deterministicAudit = NovaExecutionRouter.buildDeterministicStudioAudit(
+                manifest = updatedManifest,
+                status = updatedStatus,
+                pullResult = updatedPull,
+                lastDispatch = lastDispatch,
+                recentAuditLogs = recentLogs,
+            )
+
+            val analysisReport = if (aiRepo != null) {
+                try {
+                    val aiReport = aiRepo.analyzeStudioOperations(
+                        projectContext = project?.contextSummary.orEmpty(),
+                        studioTelemetrySnapshot = telemetrySnapshot,
+                    )
+                    aiReport.ifBlank { deterministicAudit }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "AI studio operations audit fell back to deterministic report", e)
+                    val note = NovaSecurityGuard.sanitizeExceptionMessage(e, "AI deep audit unavailable.")
+                    "$deterministicAudit\n\nNote: $note"
+                }
+            } else {
+                deterministicAudit
+            }
+
+            _studioAnalysisState.value = UiState.Success(analysisReport)
+            if (project != null) {
+                recordAudit(
+                    projectId = project.id,
+                    channel = AuditChannel.NOVA_CONNECT,
+                    action = "analyze_studio_operations",
+                    target = updatedStatus?.placeName ?: project.name,
+                    status = AuditStatus.SUCCESS,
+                    detail = "Audited Studio manifest, connection, ${updatedPull?.operationsCount ?: 0} queued op(s), and Plugin/MCP isolation.",
+                )
+            }
+        }
+    }
+
+    private fun buildLiveTelemetrySnapshot(): String {
+        val state = _backendState.value
+        val recentLogs = (auditLogsState.value as? UiState.Success)?.data.orEmpty()
+        return NovaExecutionRouter.buildStudioTelemetrySnapshot(
+            manifest = state.manifest,
+            status = state.status,
+            pullResult = state.pullResult,
+            lastDispatch = state.lastDispatch,
+            recentAuditLogs = recentLogs,
+        )
     }
 
     fun refreshBackendTelemetry() {
@@ -401,7 +682,7 @@ class NovaEcosystemViewModel(
             )
             res.onSuccess { dispatch ->
                 _backendState.update { it.copy(isRefreshing = false, lastDispatch = dispatch) }
-                workspaceRepo.logAudit(
+                recordAudit(
                     projectId = project.id,
                     channel = AuditChannel.NOVA_CONNECT,
                     action = action,
@@ -414,7 +695,7 @@ class NovaEcosystemViewModel(
             }.onFailure { err ->
                 val msg = NovaSecurityGuard.sanitizeExceptionMessage(err, "Failed to push Studio artifact.")
                 _backendState.update { it.copy(isRefreshing = false, error = msg) }
-                workspaceRepo.logAudit(project.id, AuditChannel.NOVA_CONNECT, action, targetPath, AuditStatus.ERROR, msg)
+                recordAudit(project.id, AuditChannel.NOVA_CONNECT, action, targetPath, AuditStatus.ERROR, msg)
                 _bannerFeedback.value = msg
             }
         }
@@ -433,7 +714,7 @@ class NovaEcosystemViewModel(
             )
             res.onSuccess { dispatch ->
                 _backendState.update { it.copy(lastDispatch = dispatch, error = null) }
-                workspaceRepo.logAudit(
+                recordAudit(
                     projectId = project.id,
                     channel = AuditChannel.NOVA_CONNECT,
                     action = "sync_context",
@@ -463,7 +744,7 @@ class NovaEcosystemViewModel(
             )
             res.onSuccess { dispatch ->
                 _mcpDispatchState.value = UiState.Success(dispatch)
-                workspaceRepo.logAudit(
+                recordAudit(
                     projectId = project.id,
                     channel = AuditChannel.NOVA_MCP,
                     action = "mcp:$toolName",
@@ -474,7 +755,7 @@ class NovaEcosystemViewModel(
             }.onFailure { err ->
                 val msg = NovaSecurityGuard.sanitizeExceptionMessage(err, "MCP dispatch failed.")
                 _mcpDispatchState.value = UiState.Error(msg)
-                workspaceRepo.logAudit(
+                recordAudit(
                     projectId = project.id,
                     channel = AuditChannel.NOVA_MCP,
                     action = "mcp:$toolName",
@@ -493,16 +774,32 @@ class NovaEcosystemViewModel(
         contextSummary: String,
     ) {
         viewModelScope.launch {
-            workspaceRepo.createProject(
-                name = name,
-                platform = platform,
-                description = description,
-                contextSummary = contextSummary,
-            ).onSuccess { newId ->
+            if (workspaceRepo != null) {
+                workspaceRepo.createProject(
+                    name = name,
+                    platform = platform,
+                    description = description,
+                    contextSummary = contextSummary,
+                ).onSuccess { newId ->
+                    _selectedProjectId.value = newId
+                    _bannerFeedback.value = "Created workspace '$name'."
+                }.onFailure { err ->
+                    _bannerFeedback.value = NovaSecurityGuard.sanitizeExceptionMessage(err, "Failed to create workspace.")
+                }
+            } else {
+                val newId = UUID.randomUUID().toString()
+                val newProj = NovaProject(
+                    id = newId,
+                    userId = currentUserId,
+                    name = name.trim().take(80),
+                    description = description.trim().take(400),
+                    platform = platform.name,
+                    contextSummary = contextSummary.trim().take(4000),
+                    backendUrl = DEFAULT_NOVA_BACKEND_URL,
+                )
+                localProjects.update { listOf(newProj) + it }
                 _selectedProjectId.value = newId
-                _bannerFeedback.value = "Created workspace '$name'."
-            }.onFailure { err ->
-                _bannerFeedback.value = err.localizedMessage ?: "Failed to create workspace."
+                _bannerFeedback.value = "Created local workspace '${newProj.name}'."
             }
         }
     }
@@ -521,38 +818,72 @@ class NovaEcosystemViewModel(
                 return
             }
         viewModelScope.launch {
-            workspaceRepo.updateProjectContext(
-                projectId = project.id,
-                name = name,
-                platform = platform,
-                description = description,
-                contextSummary = contextSummary,
-                backendUrl = validatedUrl,
-            ).onSuccess {
-                workspaceRepo.logAudit(
+            if (workspaceRepo != null) {
+                workspaceRepo.updateProjectContext(
+                    projectId = project.id,
+                    name = name,
+                    platform = platform,
+                    description = description,
+                    contextSummary = contextSummary,
+                    backendUrl = validatedUrl,
+                ).onSuccess {
+                    recordAudit(
+                        projectId = project.id,
+                        channel = AuditChannel.SECURITY,
+                        action = "update_project_context",
+                        target = name,
+                        status = AuditStatus.SUCCESS,
+                        detail = "Updated persistent project memory and endpoint configuration.",
+                    )
+                    _bannerFeedback.value = "Project context saved."
+                }.onFailure { err ->
+                    _bannerFeedback.value = NovaSecurityGuard.sanitizeExceptionMessage(err, "Failed to update project.")
+                }
+            } else {
+                localProjects.update { list ->
+                    list.map { item ->
+                        if (item.id == project.id) {
+                            item.copy(
+                                name = name.trim().take(80),
+                                platform = platform.name,
+                                description = description.trim().take(400),
+                                contextSummary = contextSummary.trim().take(4000),
+                                backendUrl = validatedUrl,
+                            )
+                        } else {
+                            item
+                        }
+                    }
+                }
+                recordAudit(
                     projectId = project.id,
                     channel = AuditChannel.SECURITY,
                     action = "update_project_context",
                     target = name,
                     status = AuditStatus.SUCCESS,
-                    detail = "Updated persistent project memory and endpoint configuration.",
+                    detail = "Updated workspace memory and endpoint configuration.",
                 )
-                _bannerFeedback.value = "Project context saved."
-            }.onFailure { err ->
-                _bannerFeedback.value = NovaSecurityGuard.sanitizeExceptionMessage(err, "Failed to update project.")
+                _bannerFeedback.value = "Workspace settings saved."
             }
         }
     }
 
     fun deleteProject(projectId: String) {
         viewModelScope.launch {
-            workspaceRepo.deleteProject(projectId).onSuccess {
-                if (_selectedProjectId.value == projectId) {
-                    _selectedProjectId.value = null
+            if (workspaceRepo != null) {
+                workspaceRepo.deleteProject(projectId).onSuccess {
+                    if (_selectedProjectId.value == projectId) {
+                        _selectedProjectId.value = null
+                    }
+                    _bannerFeedback.value = "Workspace deleted."
+                }.onFailure { err ->
+                    _bannerFeedback.value = NovaSecurityGuard.sanitizeExceptionMessage(err, "Failed to delete workspace.")
+                }
+            } else {
+                localProjects.update { list ->
+                    if (list.size <= 1) list else list.filterNot { it.id == projectId }
                 }
                 _bannerFeedback.value = "Workspace deleted."
-            }.onFailure { err ->
-                _bannerFeedback.value = err.localizedMessage ?: "Failed to delete workspace."
             }
         }
     }
@@ -572,5 +903,6 @@ class NovaEcosystemViewModel(
     private companion object {
         const val TAG = "NovaEcosystemVM"
         const val STOP_TIMEOUT_MS = 5000L
+        const val LOCAL_DEFAULT_PROJECT_ID = "local_nova_workspace"
     }
 }

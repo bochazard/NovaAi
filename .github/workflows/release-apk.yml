@@ -57,12 +57,17 @@ jobs:
         run: ./gradlew :app:assembleDebug --no-configuration-cache --console=plain -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
 
       - name: Prepare Release asset
-        run: cp app/build/outputs/apk/debug/app-debug.apk NOVA-AI.apk
+        id: version
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk NOVA-AI.apk
+          VERSION_NAME="$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"(.*)".*/\1/')"
+          if [ -z "$VERSION_NAME" ]; then VERSION_NAME="1.0.8"; fi
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: NOVA AI v1.0.${{ github.run_number }}
+          tag_name: v${{ steps.version.outputs.version_name }}.${{ github.run_number }}
+          name: NOVA AI v${{ steps.version.outputs.version_name }} (#${{ github.run_number }})
           make_latest: true
           files: NOVA-AI.apk

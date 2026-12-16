@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -54,6 +55,7 @@ import com.example.data.model.DEFAULT_NOVA_BACKEND_URL
 import com.example.data.model.NovaProject
 import com.example.data.templates.NovaEcosystemAssets
 import com.example.ui.BackendState
+import com.example.ui.UiState
 import com.example.ui.components.DestructiveConfirmationDialog
 import com.example.ui.components.NovaCodeViewer
 import com.example.ui.components.NovaStatusBadge
@@ -73,8 +75,10 @@ import com.example.ui.theme.NovaVioletBright
 fun StudioConnectScreen(
     activeProject: NovaProject?,
     backendState: BackendState,
+    studioAnalysisState: UiState<String>? = null,
     onRefreshTelemetry: () -> Unit,
     onSyncWorkspace: () -> Unit,
+    onAnalyzeStudioOps: () -> Unit = {},
     onToggleAutoReconnect: (Boolean) -> Unit,
     onExecuteOperation: (action: String, targetPath: String, name: String, className: String, payload: String) -> Unit,
 ) {
@@ -144,7 +148,7 @@ fun StudioConnectScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("NOVA CONNECT", style = MaterialTheme.typography.headlineSmall)
                             Text(
-                                text = "Official Roblox Studio Bridge",
+                                text = "Exclusive Roblox Studio Plugin Bridge (non-Studio uses MCP)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -245,6 +249,74 @@ fun StudioConnectScreen(
                         Icon(Icons.Rounded.Sync, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text("Sync Project Context to Backend")
+                    }
+
+                    Button(
+                        onClick = onAnalyzeStudioOps,
+                        enabled = studioAnalysisState !is UiState.Loading,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("analyze_studio_ops_button"),
+                    ) {
+                        if (studioAnalysisState is UiState.Loading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                strokeWidth = 2.dp,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Analyzing Studio Operations...")
+                        } else {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Analyze All Studio Operations")
+                        }
+                    }
+
+                    when (studioAnalysisState) {
+                        is UiState.Success -> {
+                            Surface(
+                                color = NovaSurfaceElevated,
+                                shape = MaterialTheme.shapes.medium,
+                                border = BorderStroke(1.dp, NovaCyanAccent.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("studio_analysis_result_card"),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = "NOVA Engine Studio Audit",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = NovaCyanAccent,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        text = studioAnalysisState.data,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                        }
+                        is UiState.Error -> {
+                            Surface(
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = studioAnalysisState.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.padding(12.dp),
+                                )
+                            }
+                        }
+                        else -> Unit
                     }
                 }
             }

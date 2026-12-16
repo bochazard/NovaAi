@@ -18,7 +18,7 @@ private val NovaDarkColorScheme = darkColorScheme(
     onSecondaryContainer = NovaTextPrimary,
     tertiary = NovaEmerald,
     onTertiary = NovaObsidian,
-    background = NovaObsidian,
+    background = NovaAbyss,
     onBackground = NovaTextPrimary,
     surface = NovaAbyss,
     onSurface = NovaTextPrimary,
@@ -38,10 +38,10 @@ private val NovaDarkColorScheme = darkColorScheme(
 )
 
 val NovaShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(16.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(28.dp),
 )
 

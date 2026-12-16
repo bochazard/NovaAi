@@ -43,12 +43,46 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.ui.graphics.Brush
+import com.example.ui.theme.NovaLavenderGlow
 import com.example.ui.theme.NovaObsidian
 import com.example.ui.theme.NovaOutline
 import com.example.ui.theme.NovaRoseError
 import com.example.ui.theme.NovaSurfaceElevated
 import com.example.ui.theme.NovaVioletBright
+import com.example.ui.theme.NovaVioletPrimary
 import kotlinx.coroutines.delay
+
+fun novaGeminiAuroraBrush(): Brush = Brush.linearGradient(
+    colors = listOf(
+        NovaVioletPrimary,
+        NovaVioletBright,
+        NovaLavenderGlow,
+    )
+)
+
+@Composable
+fun NovaSparkleEmblem(
+    modifier: Modifier = Modifier,
+    sizeDp: Int = 28,
+) {
+    Surface(
+        modifier = modifier.size(sizeDp.dp),
+        shape = CircleShape,
+        color = NovaSurfaceElevated,
+        border = BorderStroke(1.dp, NovaVioletBright.copy(alpha = 0.35f)),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = null,
+                tint = NovaVioletBright,
+                modifier = Modifier.size((sizeDp * 0.58f).dp),
+            )
+        }
+    }
+}
 
 @Composable
 fun NovaStatusBadge(

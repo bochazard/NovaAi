@@ -2,8 +2,15 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.model.AutonomousPlanStep
 import com.example.data.model.DEFAULT_NOVA_BACKEND_URL
+import com.example.data.model.NovaAuditLog
+import com.example.data.remote.NovaManifestInfo
+import com.example.data.remote.NovaPluginStatusInfo
+import com.example.data.remote.NovaPullResult
 import com.example.data.remote.NovaSecurityGuard
+import com.example.data.routing.ExecutionChannel
+import com.example.data.routing.NovaExecutionRouter
 import com.example.data.templates.NovaEcosystemAssets
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,10 +26,12 @@ import org.robolectric.annotation.Config
 class ExampleRobolectricTest {
 
     @Test
-    fun `read app name from context`() {
+    fun `read app name and version from context`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
         assertEquals("NOVA AI", appName)
+        assertEquals("1.0.8", BuildConfig.VERSION_NAME)
+        assertEquals(8, BuildConfig.VERSION_CODE)
     }
 
     @Test
@@ -38,7 +47,9 @@ class ExampleRobolectricTest {
         assertTrue(mcpServer.contains(DEFAULT_NOVA_BACKEND_URL))
         assertTrue(mcpServer.contains("/api/roblox/plugin/mcp/dispatch"))
         assertTrue(mcpServer.contains("process.env.NOVA_SESSION_TOKEN"))
+        assertFalse(mcpServer.contains("nova_studio_dispatch"))
         assertFalse(mcpServer.contains("AIza"))
+        assertTrue(NovaEcosystemAssets.mcpTools.none { it.name == "nova_studio_dispatch" })
     }
 
     @Test
@@ -96,5 +107,97 @@ class ExampleRobolectricTest {
             "Network timeout",
             NovaSecurityGuard.sanitizeExceptionMessage(safeErr, "Fallback error")
         )
+    }
+
+    @Test
+    fun `execution router isolates roblox studio to plugin and external tasks to mcp`() {
+        val studioStep = AutonomousPlanStep(
+            stepNumber = 1,
+            title = "Create Guardian Script",
+            targetPlatform = "ROBLOX_STUDIO",
+            actionType = "create_or_update_script",
+            targetPath = "ServerScriptService.GuardianController",
+            payloadPreview = "--!strict\nprint('ok')",
+            verificationCheck = "Check ServerScriptService",
+            requiresConfirmation = false,
+        )
+        val studioRoute = NovaExecutionRouter.routeStep(studioStep)
+        assertEquals(ExecutionChannel.STUDIO_PLUGIN, studioRoute.channel)
+        assertEquals("create_or_update_script", studioRoute.resolvedAction)
+        assertEquals("", studioRoute.mcpToolName)
+
+        val codebaseStep = AutonomousPlanStep(
+            stepNumber = 2,
+            title = "Audit Backend Server",
+            targetPlatform = "CODEBASE",
+            actionType = "mcp_dispatch",
+            targetPath = "src/server.ts",
+            payloadPreview = """{"goal":"verify auth"}""",
+            verificationCheck = "Run tests",
+            requiresConfirmation = false,
+        )
+        val codebaseRoute = NovaExecutionRouter.routeStep(codebaseStep)
+        assertEquals(ExecutionChannel.MCP_PROTOCOL, codebaseRoute.channel)
+        assertEquals("nova_codebase_analyze", codebaseRoute.mcpToolName)
+
+        val apiStep = AutonomousPlanStep(
+            stepNumber = 3,
+            title = "Check API Schema",
+            targetPlatform = "BACKEND_API",
+            actionType = "verify_system",
+            targetPath = "https://api.example.com/health",
+            payloadPreview = "{}",
+            verificationCheck = "HTTP 200",
+            requiresConfirmation = false,
+        )
+        val apiRoute = NovaExecutionRouter.routeStep(apiStep)
+        assertEquals(ExecutionChannel.MCP_PROTOCOL, apiRoute.channel)
+        assertEquals("nova_api_orchestrate", apiRoute.mcpToolName)
+    }
+
+    @Test
+    fun `studio telemetry snapshot and deterministic audit summarize all operations`() {
+        val manifest = NovaManifestInfo(
+            engine = "nova-engine",
+            version = "2.1.0",
+            supportedActions = listOf("create_or_update_script", "create_instance"),
+            sanitizedJson = "{}",
+            reachable = true,
+        )
+        val status = NovaPluginStatusInfo(
+            connected = true,
+            studioSessionId = "sess-1234",
+            placeName = "GuardianIsland",
+            pendingOperations = 1,
+            lastHeartbeat = "2026-12-16T10:00:00Z",
+            sanitizedJson = "{}",
+        )
+        val pull = NovaPullResult(
+            operationsCount = 1,
+            operationsSummary = listOf("create_or_update_script -> ServerScriptService (GuardianAI)"),
+            sanitizedJson = "{}",
+        )
+        val logs = listOf(
+            NovaAuditLog(
+                id = "1",
+                userId = "u1",
+                projectId = "p1",
+                channel = "NOVA_CONNECT",
+                action = "create_instance",
+                target = "Workspace",
+                status = "ERROR",
+                detail = "Parent missing",
+            )
+        )
+
+        val snapshot = NovaExecutionRouter.buildStudioTelemetrySnapshot(manifest, status, pull, null, logs)
+        assertTrue(snapshot.contains("GuardianIsland"))
+        assertTrue(snapshot.contains("GuardianAI"))
+        assertTrue(snapshot.contains("NOVA CONNECT Plugin ONLY"))
+
+        val audit = NovaExecutionRouter.buildDeterministicStudioAudit(manifest, status, pull, null, logs)
+        assertTrue(audit.contains("ONLINE (GuardianIsland"))
+        assertTrue(audit.contains("1 operation(s) awaiting Studio Plugin pickup"))
+        assertTrue(audit.contains("Warning: 1 recent operation(s) failed"))
     }
 }
