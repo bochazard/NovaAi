@@ -57,6 +57,7 @@ import com.example.data.model.NovaAuditLog
 import com.example.data.model.NovaProject
 import com.example.data.model.ProjectPlatform
 import com.example.data.remote.NovaSecurityGuard
+import com.example.security.AppCheckDiagnostics
 import com.example.ui.UiState
 import com.example.ui.components.DestructiveConfirmationDialog
 import com.example.ui.components.NovaStatusBadge
@@ -79,14 +80,20 @@ fun WorkspaceScreen(
     projectsState: UiState<List<NovaProject>>,
     activeProject: NovaProject?,
     auditLogsState: UiState<List<NovaAuditLog>>,
+    appCheckDiagnostics: AppCheckDiagnostics = AppCheckDiagnostics(),
     onSelectProject: (String) -> Unit,
     onCreateProject: (String, ProjectPlatform, String, String) -> Unit,
     onUpdateProject: (NovaProject, String, ProjectPlatform, String, String, String) -> Unit,
     onDeleteProject: (String) -> Unit,
+    onRefreshAppCheck: () -> Unit = {},
+    onApplyDebugToken: (String) -> Unit = {},
+    onGenerateDeviceDebugToken: () -> Unit = {},
+    onSwitchAppCheckToRecaptcha: () -> Unit = {},
     onSignOut: () -> Unit,
 ) {
     var showNewDialog by remember { mutableStateOf(false) }
     var projectPendingDelete by remember { mutableStateOf<NovaProject?>(null) }
+    var showAppCheckDialog by remember { mutableStateOf(false) }
 
     var editName by remember(activeProject?.id) { mutableStateOf(activeProject?.name.orEmpty()) }
     var editDesc by remember(activeProject?.id) { mutableStateOf(activeProject?.description.orEmpty()) }
@@ -132,6 +139,17 @@ fun WorkspaceScreen(
         )
     }
 
+    if (showAppCheckDialog) {
+        AppCheckRecoveryDialog(
+            diagnostics = appCheckDiagnostics,
+            onDismiss = { showAppCheckDialog = false },
+            onRefresh = onRefreshAppCheck,
+            onApplyDebugToken = onApplyDebugToken,
+            onGenerateDeviceDebugToken = onGenerateDeviceDebugToken,
+            onSwitchToRecaptcha = onSwitchAppCheckToRecaptcha,
+        )
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -146,35 +164,60 @@ fun WorkspaceScreen(
                 border = BorderStroke(1.dp, NovaOutline),
                 shape = MaterialTheme.shapes.large,
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Authenticated Operator", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = userEmail.ifBlank { "Google Account" },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = NovaCyanAccent,
-                        )
-                        Text(
-                            text = "UID: ${userId.take(12)}...",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onSignOut,
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("sign_out_button"),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Sign Out")
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Authenticated Operator", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = userEmail.ifBlank { "Google Account" },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = NovaCyanAccent,
+                            )
+                            Text(
+                                text = "UID: ${userId.take(12)}...",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onSignOut,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("sign_out_button"),
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Sign Out")
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        NovaStatusBadge(
+                            label = "App Check: ${if (appCheckDiagnostics.tokenReady) "Verified" else "Attention"}",
+                            dotColor = if (appCheckDiagnostics.tokenReady) NovaEmerald else NovaAmber,
+                        )
+                        TextButton(
+                            onClick = {
+                                onRefreshAppCheck()
+                                showAppCheckDialog = true
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("workspace_app_check_button"),
+                        ) {
+                            Text("Configure Token")
+                        }
                     }
                 }
             }

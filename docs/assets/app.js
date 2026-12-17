@@ -84,7 +84,7 @@
         const assets = Array.isArray(release.assets) ? release.assets : [];
         const apkAsset = assets.find((a) => String(a.name || "").toLowerCase().endsWith(".apk"));
         const downloadUrl = apkAsset?.browser_download_url || release.html_url;
-        const tag = release.tag_name || "v1.1.9";
+        const tag = release.tag_name || "v1.2.0";
 
         if (downloadUrl) {
           apkButtons.forEach((btn) => {

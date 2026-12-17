@@ -293,6 +293,7 @@ private fun NovaAuthenticatedShell(
                         currentUserId = currentUserId,
                         isStandaloneMode = false,
                         robloxStore = robloxStore,
+                        appContext = app.applicationContext,
                     )
                 } else {
                     NovaEcosystemViewModel(
@@ -302,6 +303,7 @@ private fun NovaAuthenticatedShell(
                         currentUserId = currentUserId,
                         isStandaloneMode = true,
                         robloxStore = robloxStore,
+                        appContext = app.applicationContext,
                     )
                 }
             }
@@ -320,6 +322,7 @@ private fun NovaAuthenticatedShell(
     val isConnectingRoblox by viewModel.isConnectingRoblox.collectAsStateWithLifecycle()
     val auditLogsState by viewModel.auditLogsState.collectAsStateWithLifecycle()
     val bannerFeedback by viewModel.bannerFeedback.collectAsStateWithLifecycle()
+    val appCheckDiagnostics by viewModel.appCheckDiagnostics.collectAsStateWithLifecycle()
 
     val projectsList = (projectsState as? UiState.Success)?.data.orEmpty()
     val activeProject = projectsList.firstOrNull { it.id == selectedProjectId } ?: projectsList.firstOrNull()
@@ -501,10 +504,15 @@ private fun NovaAuthenticatedShell(
                                     messagesState = messagesState,
                                     streamState = streamState,
                                     planState = planState,
+                                    appCheckDiagnostics = appCheckDiagnostics,
                                     onSelectMode = viewModel::selectReasoningMode,
                                     onSendPrompt = viewModel::sendEnginePrompt,
                                     onGeneratePlan = viewModel::generateAutonomousPlan,
                                     onDispatchPlanStep = viewModel::dispatchPlanStepToStudio,
+                                    onRefreshAppCheck = { viewModel.refreshAppCheckDiagnostics(forceRefresh = true) },
+                                    onApplyDebugToken = viewModel::applyCustomAppCheckDebugToken,
+                                    onGenerateDeviceDebugToken = viewModel::enableDeviceAppCheckDebugToken,
+                                    onSwitchAppCheckToRecaptcha = viewModel::switchAppCheckToRecaptcha,
                                 )
                             }
                             composable(ROUTE_STUDIO) {
@@ -555,10 +563,15 @@ private fun NovaAuthenticatedShell(
                                     projectsState = projectsState,
                                     activeProject = activeProject,
                                     auditLogsState = auditLogsState,
+                                    appCheckDiagnostics = appCheckDiagnostics,
                                     onSelectProject = viewModel::selectProject,
                                     onCreateProject = viewModel::createProject,
                                     onUpdateProject = viewModel::updateProjectContext,
                                     onDeleteProject = viewModel::deleteProject,
+                                    onRefreshAppCheck = { viewModel.refreshAppCheckDiagnostics(forceRefresh = true) },
+                                    onApplyDebugToken = viewModel::applyCustomAppCheckDebugToken,
+                                    onGenerateDeviceDebugToken = viewModel::enableDeviceAppCheckDebugToken,
+                                    onSwitchAppCheckToRecaptcha = viewModel::switchAppCheckToRecaptcha,
                                     onSignOut = {
                                         if (firebaseReady) {
                                             signOutUser(

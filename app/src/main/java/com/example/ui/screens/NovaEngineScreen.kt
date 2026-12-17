@@ -49,6 +49,8 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -64,6 +66,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -86,6 +89,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -95,6 +99,7 @@ import com.example.data.model.NovaProject
 import com.example.data.model.ReasoningMode
 import com.example.data.routing.ExecutionChannel
 import com.example.data.routing.NovaExecutionRouter
+import com.example.security.AppCheckDiagnostics
 import com.example.ui.EngineStreamState
 import com.example.ui.PlanUiState
 import com.example.ui.UiState
@@ -106,6 +111,7 @@ import com.example.ui.components.NovaStatusBadge
 import com.example.ui.components.novaGeminiAuroraBrush
 import kotlinx.coroutines.delay
 import com.example.ui.theme.NovaAbyss
+import com.example.ui.theme.NovaAmber
 import com.example.ui.theme.NovaCyanAccent
 import com.example.ui.theme.NovaEmerald
 import com.example.ui.theme.NovaLavenderGlow
@@ -124,10 +130,15 @@ fun NovaEngineScreen(
     messagesState: UiState<List<NovaMessage>>,
     streamState: EngineStreamState,
     planState: PlanUiState,
+    appCheckDiagnostics: AppCheckDiagnostics = AppCheckDiagnostics(),
     onSelectMode: (ReasoningMode) -> Unit,
     onSendPrompt: (String, Bitmap?) -> Unit,
     onGeneratePlan: (String, String) -> Unit,
     onDispatchPlanStep: (AutonomousPlanStep) -> Unit,
+    onRefreshAppCheck: () -> Unit = {},
+    onApplyDebugToken: (String) -> Unit = {},
+    onGenerateDeviceDebugToken: () -> Unit = {},
+    onSwitchAppCheckToRecaptcha: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var subTab by remember { mutableIntStateOf(0) } // 0 = Gemini-style Chat, 1 = Autonomous Planner
@@ -136,6 +147,7 @@ fun NovaEngineScreen(
     var planGoalText by remember { mutableStateOf("") }
     var planTargetHint by remember { mutableStateOf("ROBLOX_STUDIO") }
     var pendingConfirmStep by remember { mutableStateOf<AutonomousPlanStep?>(null) }
+    var showAppCheckDialog by remember { mutableStateOf(false) }
 
     if (subTab == 1) {
         BackHandler { subTab = 0 }
@@ -172,6 +184,17 @@ fun NovaEngineScreen(
         )
     }
 
+    if (showAppCheckDialog) {
+        AppCheckRecoveryDialog(
+            diagnostics = appCheckDiagnostics,
+            onDismiss = { showAppCheckDialog = false },
+            onRefresh = onRefreshAppCheck,
+            onApplyDebugToken = onApplyDebugToken,
+            onGenerateDeviceDebugToken = onGenerateDeviceDebugToken,
+            onSwitchToRecaptcha = onSwitchAppCheckToRecaptcha,
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -188,6 +211,10 @@ fun NovaEngineScreen(
                 attachedBitmap = attachedBitmap,
                 onSelectMode = onSelectMode,
                 onOpenPlanner = { subTab = 1 },
+                onOpenAppCheckRecovery = {
+                    onRefreshAppCheck()
+                    showAppCheckDialog = true
+                },
                 onPromptChange = { promptText = it },
                 onAttachImage = {
                     photoPicker.launch(
@@ -237,6 +264,7 @@ private fun ReasoningChatBody(
     attachedBitmap: Bitmap?,
     onSelectMode: (ReasoningMode) -> Unit,
     onOpenPlanner: () -> Unit,
+    onOpenAppCheckRecovery: () -> Unit,
     onPromptChange: (String) -> Unit,
     onAttachImage: () -> Unit,
     onClearImage: () -> Unit,
@@ -327,16 +355,47 @@ private fun ReasoningChatBody(
                 }
                 is EngineStreamState.Error -> {
                     item(key = "streaming_error") {
+                        val isAppCheckError = streamState.message.contains("App Check", ignoreCase = true) ||
+                            streamState.message.contains("403")
                         Surface(
                             color = MaterialTheme.colorScheme.errorContainer,
                             shape = MaterialTheme.shapes.medium,
                         ) {
-                            Text(
-                                text = streamState.message,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            Column(
                                 modifier = Modifier.padding(14.dp),
-                            )
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = streamState.message,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                )
+                                if (isAppCheckError) {
+                                    OutlinedButton(
+                                        onClick = onOpenAppCheckRecovery,
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("fix_app_check_button"),
+                                        shape = RoundedCornerShape(99.dp),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.55f),
+                                        ),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Security,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = "Fix App Check / Debug Token",
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -492,7 +551,7 @@ private fun GeminiFloatingComposerBar(
                                     .testTag("composer_mode_selector"),
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
@@ -503,7 +562,7 @@ private fun GeminiFloatingComposerBar(
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Text(
-                                        text = selectedMode.label,
+                                        text = selectedMode.shortLabel,
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
@@ -559,7 +618,7 @@ private fun GeminiFloatingComposerBar(
                                 .testTag("engine_planner_tab"),
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
@@ -1256,4 +1315,187 @@ private fun scaleBitmapDown(bitmap: Bitmap, maxSide: Int): Bitmap {
         targetW = (maxSide * ratio).toInt().coerceAtLeast(1)
     }
     return Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+}
+
+@Composable
+fun AppCheckRecoveryDialog(
+    diagnostics: AppCheckDiagnostics,
+    onDismiss: () -> Unit,
+    onRefresh: () -> Unit,
+    onApplyDebugToken: (String) -> Unit,
+    onGenerateDeviceDebugToken: () -> Unit,
+    onSwitchToRecaptcha: () -> Unit,
+) {
+    val clipboard = LocalClipboardManager.current
+    var tokenInput by remember(diagnostics.customDebugToken) {
+        mutableStateOf(diagnostics.customDebugToken)
+    }
+    var copiedToken by remember { mutableStateOf(false) }
+
+    LaunchedEffect(copiedToken) {
+        if (copiedToken) {
+            delay(2000)
+            copiedToken = false
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = NovaSurface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.Rounded.Security, contentDescription = null, tint = NovaVioletBright)
+                Text("Firebase App Check", style = MaterialTheme.typography.titleLarge)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                NovaStatusBadge(
+                    label = "${diagnostics.mode} • ${if (diagnostics.tokenReady) "Verified" else "Needs Attestation"}",
+                    dotColor = if (diagnostics.tokenReady) NovaEmerald else NovaAmber,
+                )
+
+                if (diagnostics.detail.isNotBlank()) {
+                    Surface(
+                        color = NovaObsidian,
+                        shape = MaterialTheme.shapes.small,
+                        border = BorderStroke(1.dp, NovaOutline),
+                    ) {
+                        Text(
+                            text = diagnostics.detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Sideloaded debug APKs cannot pass Play Store / reCAPTCHA attestation unless a debug token is registered in Firebase Console → App Check → Apps → NOVA AI → Manage debug tokens.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+
+                if (diagnostics.deviceDebugToken.isNotBlank()) {
+                    Surface(
+                        color = NovaObsidian,
+                        shape = MaterialTheme.shapes.small,
+                        border = BorderStroke(1.dp, NovaCyanAccent.copy(alpha = 0.45f)),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Device Debug Token",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = NovaCyanAccent,
+                                )
+                                Text(
+                                    text = diagnostics.deviceDebugToken,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(diagnostics.deviceDebugToken))
+                                    copiedToken = true
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("copy_device_debug_token_button"),
+                            ) {
+                                Icon(
+                                    imageVector = if (copiedToken) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                                    contentDescription = "Copy device debug token",
+                                    tint = if (copiedToken) NovaEmerald else NovaCyanAccent,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onGenerateDeviceDebugToken,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("generate_device_debug_token_button"),
+                ) {
+                    Text(
+                        if (diagnostics.deviceDebugToken.isBlank()) {
+                            "Enable & Generate Device Debug Token"
+                        } else {
+                            "Re-verify Device Debug Token"
+                        }
+                    )
+                }
+
+                OutlinedTextField(
+                    value = tokenInput,
+                    onValueChange = { tokenInput = it },
+                    label = { Text("Or paste Firebase Console debug token") },
+                    placeholder = { Text("xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("custom_debug_token_input"),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = NovaObsidian,
+                        unfocusedContainerColor = NovaObsidian,
+                    ),
+                )
+
+                Button(
+                    onClick = { onApplyDebugToken(tokenInput) },
+                    enabled = tokenInput.trim().length >= 8,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("apply_custom_debug_token_button"),
+                ) {
+                    Text("Apply & Verify Token")
+                }
+
+                OutlinedButton(
+                    onClick = onSwitchToRecaptcha,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("switch_recaptcha_mode_button"),
+                ) {
+                    Text("Test reCAPTCHA Enterprise")
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onRefresh,
+                modifier = Modifier.minimumInteractiveComponentSize(),
+            ) {
+                Text("Refresh Status")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.minimumInteractiveComponentSize(),
+            ) {
+                Text("Close")
+            }
+        },
+    )
 }

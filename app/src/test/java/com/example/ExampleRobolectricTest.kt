@@ -33,8 +33,8 @@ class ExampleRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
         assertEquals("NOVA AI", appName)
-        assertEquals("1.1.9", BuildConfig.VERSION_NAME)
-        assertEquals(20, BuildConfig.VERSION_CODE)
+        assertEquals("1.2.0", BuildConfig.VERSION_NAME)
+        assertEquals(21, BuildConfig.VERSION_CODE)
     }
 
     @Test
@@ -296,5 +296,19 @@ class ExampleRobolectricTest {
         assertEquals("7980976243739346890", restored?.clientId)
         store.clearPendingOAuth("oauth_user")
         assertEquals(null, store.loadPendingOAuth("oauth_user"))
+    }
+
+    @Test
+    fun `reasoning modes define compact short labels and app check persists custom debug token`() {
+        assertEquals("Architect", com.example.data.model.ReasoningMode.ARCHITECT.shortLabel)
+        assertEquals("Reasoning", com.example.data.model.ReasoningMode.DEEP_REASONING.shortLabel)
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val token = "11111111-2222-3333-4444-555555555555"
+        val res = com.example.security.saveCustomDebugToken(context, token)
+        assertTrue(res.isSuccess)
+        val (deviceSecret, customSecret) = com.example.security.readAppCheckSecrets(context)
+        assertEquals(token, deviceSecret)
+        assertEquals(token, customSecret)
     }
 }

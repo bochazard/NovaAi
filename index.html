@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="NOVA AI — Autonomous AI Engineering, Roblox Studio Builder, OAuth 2.0 PKCE & MCP Plugin Bridge for Android. Download the latest APK and view Privacy Policy and Terms of Service." />
+  <title>NOVA AI — Autonomous Studio & Engineering Assistant</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./assets/styles.css" />
+</head>
+<body>
+  <canvas id="nova-canvas" aria-hidden="true"></canvas>
+  <div class="aurora-backdrop" aria-hidden="true">
+    <div class="aurora-orb one"></div>
+    <div class="aurora-orb two"></div>
+    <div class="aurora-orb three"></div>
+  </div>
+  <div class="grid-overlay" aria-hidden="true"></div>
+
+  <div class="page-shell">
+    <header class="nav-wrap">
+      <div class="container nav-inner">
+        <a class="brand" href="./index.html">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z" fill="#C8B2FF"/>
+            </svg>
+          </span>
+          <span>NOVA AI</span>
+        </a>
+
+        <nav class="nav-links" data-nav-links aria-label="Primary navigation">
+          <a href="#features">Features</a>
+          <a href="#download">Download APK</a>
+          <a href="#legal">Privacy &amp; Terms</a>
+          <a href="./privacy-policy.html">Privacy Policy</a>
+          <a href="./terms-of-service.html">Terms of Service</a>
+        </nav>
+
+        <div class="nav-actions">
+          <a class="btn btn-primary btn-sm apk-download-btn" href="https://github.com/bochazard/NovaAi/releases/latest">
+            Download APK
+          </a>
+          <button class="nav-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false" data-nav-toggle>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="container hero-grid">
+          <div data-reveal>
+            <div class="pill-badge">
+              <span class="pulse-dot" aria-hidden="true"></span>
+              <span id="hero-version-badge">v1.2.0 • Android APK Ready</span>
+            </div>
+            <h1>
+              Build Worlds &amp; Ship Code with <span class="gradient-text">NOVA AI</span>
+            </h1>
+            <p class="hero-lead">
+              An editorial mobile AI workspace combining Gemini-powered reasoning, prototype-first 3D Roblox Studio construction, official OAuth 2.0 PKCE creator linking, and one-tap MCP endpoint analysis.
+            </p>
+            <div class="hero-cta-row">
+              <a class="btn btn-primary apk-download-btn" href="https://github.com/bochazard/NovaAi/releases/latest">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <span>Download Latest APK</span>
+              </a>
+              <a class="btn btn-secondary" href="#legal">Privacy &amp; Terms</a>
+              <a class="btn btn-secondary" href="https://github.com/bochazard/NovaAi/releases" target="_blank" rel="noopener noreferrer">Release History</a>
+            </div>
+            <div class="hero-meta">
+              <span><strong>Platform:</strong> Android 7.0+ (SDK 24–36)</span>
+              <span><strong>Roblox OAuth:</strong> PKCE S256</span>
+              <span><strong>License:</strong> Official Release APK</span>
+            </div>
+          </div>
+
+          <div class="phone-stage" data-reveal>
+            <div class="phone-halo" aria-hidden="true"></div>
+            <div class="phone-frame" aria-label="Interactive NOVA AI Android interface preview">
+              <div class="phone-notch">
+                <div class="phone-title-row">
+                  <span>NOVA</span>
+                  <span class="ver-pill">1.2.0</span>
+                </div>
+                <span style="font-size:0.75rem;color:var(--emerald);font-weight:700;">● Connected</span>
+              </div>
+
+              <div class="preview-tabs" role="tablist" aria-label="App interface screens">
+                <button class="preview-tab active" type="button" data-preview-tab="chat">Chat</button>
+                <button class="preview-tab" type="button" data-preview-tab="mansion">Builder</button>
+                <button class="preview-tab" type="button" data-preview-tab="oauth">Roblox</button>
+                <button class="preview-tab" type="button" data-preview-tab="mcp">Plugin</button>
+              </div>
+
+              <div class="preview-screen">
+                <div class="preview-panel active" data-preview-panel="chat">
+                  <div class="chat-user-bubble">
+                    Build a beautiful luxury mansion with warm lighting &amp; doors
+                  </div>
+                  <div class="chat-nova-block">
+                    <span class="nova-tag">✦ NOVA • System Architect</span>
+                    <div>Planning architectural prototype first, then pushing 18 Studio instances &amp; Luau scripts directly into Workspace.</div>
+                    <pre class="mini-code">-- ServerScriptService.DoorSwing
+local prompt = Door:WaitForChild("ProximityPrompt")
+prompt.Triggered:Connect(function()
+  TweenService:Create(Hinge, info, {CFrame = openCF}):Play()
+end)</pre>
+                  </div>
+                </div>
+
+                <div class="preview-panel" data-preview-panel="mansion">
+                  <span class="nova-tag">✦ Prototype-First Pipeline</span>
+                  <div class="step-chip"><span>1. Marble Courtyard &amp; Pillars</span><span class="step-ok">BUILT</span></div>
+                  <div class="step-chip"><span>2. Two-Story Grand Facade</span><span class="step-ok">BUILT</span></div>
+                  <div class="step-chip"><span>3. Warm PointLight Chandeliers</span><span class="step-ok">BUILT</span></div>
+                  <div class="step-chip"><span>4. Proximity Door Controller</span><span class="step-ok">ACTIVE</span></div>
+                </div>
+
+                <div class="preview-panel" data-preview-panel="oauth">
+                  <span class="nova-tag">✦ Official Roblox OAuth 2.0 PKCE</span>
+                  <div class="step-chip"><span>Client ID</span><span style="color:var(--cyan);font-family:var(--font-mono);">7980976243739346890</span></div>
+                  <div class="step-chip"><span>Challenge</span><span class="step-ok">SHA-256 S256</span></div>
+                  <div class="step-chip"><span>Redirect</span><span style="color:var(--lavender);">novaai://oauth/roblox</span></div>
+                  <div class="step-chip"><span>Account Scope</span><span class="step-ok">openid profile</span></div>
+                </div>
+
+                <div class="preview-panel" data-preview-panel="mcp">
+                  <span class="nova-tag">✦ Connect MCP Plugin &amp; Analyze</span>
+                  <div class="step-chip"><span>Endpoint</span><span class="step-ok">HTTPS Verified</span></div>
+                  <div class="step-chip"><span>Studio Bridge</span><span style="color:var(--cyan);">Polling Active</span></div>
+                  <div class="step-chip"><span>AI Operations Audit</span><span class="step-ok">100% Healthy</span></div>
+                  <div class="step-chip"><span>Isolation Rule</span><span class="step-ok">Enforced</span></div>
+                </div>
+
+                <div class="composer-bar-mock" aria-hidden="true">
+                  <span>Ask NOVA to plan or build...</span>
+                  <span class="composer-send-dot">➤</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="features">
+        <div class="container">
+          <div class="section-header" data-reveal>
+            <span class="section-kicker">Architecture &amp; Experience</span>
+            <h2>Designed like the best AI workspaces, engineered for real execution.</h2>
+            <p>From structured multi-step planning to live Roblox Studio automation and encrypted cloud workspaces.</p>
+          </div>
+
+          <div class="bento-grid">
+            <article class="glass-card" data-reveal>
+              <div class="card-icon">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2L12 3z" />
+                </svg>
+              </div>
+              <h3>Editorial Chat &amp; Live Code Cards</h3>
+              <p>Inspired by Gemini, ChatGPT, and Claude—with inline headings, bullet lists, copyable code blocks, image vision attachments, and selectable reasoning modes.</p>
+            </article>
+
+            <article class="glass-card" data-reveal>
+              <div class="card-icon cyan">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
+              <h3>Prototype-First 3D Builder</h3>
+              <p>Ask NOVA to build a mansion, island, or interactive game mechanic—it plans the structural prototype first, then creates parts, lighting, and Luau scripts in Studio.</p>
+            </article>
+
+            <article class="glass-card" data-reveal>
+              <div class="card-icon emerald">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71" stroke-linecap="round"/>
+                  <path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <h3>Official Roblox OAuth 2.0 PKCE</h3>
+              <p>Sign in securely on Roblox via browser OAuth 2.0 with PKCE SHA-256 verification and automatic return to NOVA AI—no passwords or client secrets on-device.</p>
+            </article>
+
+            <article class="glass-card" data-reveal>
+              <div class="card-icon cyan">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <h3>Connect Plugin &amp; AI Audit</h3>
+              <p>Paste any HTTPS MCP endpoint in Connect Plugin and let NOVA AI inspect manifest endpoints, queue health, and Studio operations in a single pass.</p>
+            </article>
+
+            <article class="glass-card" data-reveal>
+              <div class="card-icon">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <h3>Autonomous Task Execution</h3>
+              <p>Every action routes cleanly with audit logs and confirmation dialogs for destructive steps, keeping Studio Plugin mutations and external tools isolated.</p>
+            </article>
+
+            <article class="glass-card" data-reveal>
+              <div class="card-icon emerald">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
+              <h3>Zero-Trust Security &amp; Sync</h3>
+              <p>Protected by Google Sign-In, Firebase App Check attestation, strict HTTPS URL validation, and sanitized error &amp; payload logging.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="download">
+        <div class="container">
+          <div class="download-panel" data-reveal>
+            <div>
+              <span class="section-kicker">Official Android Build</span>
+              <h2 style="margin:0 0 10px;font-size:clamp(1.7rem,3vw,2.35rem);letter-spacing:-0.025em;">
+                Download NOVA AI for Android
+              </h2>
+              <p style="color:var(--text-secondary);margin:0;">
+                Always up to date with automated GitHub Releases builds. Install the latest APK directly on your Android phone or tablet.
+              </p>
+
+              <div class="release-stats">
+                <div class="stat-box">
+                  <span class="stat-label">Latest Tag</span>
+                  <span class="stat-value" id="release-version">v1.2.0</span>
+                </div>
+                <div class="stat-box">
+                  <span class="stat-label">Package</span>
+                  <span class="stat-value" id="release-size">NOVA-AI.apk</span>
+                </div>
+                <div class="stat-box">
+                  <span class="stat-label">Published</span>
+                  <span class="stat-value" id="release-date">Latest Build</span>
+                </div>
+              </div>
+
+              <div class="hero-cta-row" style="margin-bottom:0;">
+                <a class="btn btn-primary apk-download-btn" href="https://github.com/bochazard/NovaAi/releases/latest">
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                    <path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                  <span>Download NOVA-AI.apk</span>
+                </a>
+                <a class="btn btn-secondary" href="https://github.com/bochazard/NovaAi" target="_blank" rel="noopener noreferrer">
+                  View Source on GitHub
+                </a>
+              </div>
+            </div>
+
+            <div class="install-steps">
+              <div class="install-step">
+                <span class="step-num">1</span>
+                <div>
+                  <strong>Download the APK</strong>
+                  <div style="font-size:0.86rem;color:var(--text-secondary);">Tap Download NOVA-AI.apk to fetch the signed Android build from GitHub Releases.</div>
+                </div>
+              </div>
+              <div class="install-step">
+                <span class="step-num">2</span>
+                <div>
+                  <strong>Allow APK Installation</strong>
+                  <div style="font-size:0.86rem;color:var(--text-secondary);">Approve installation from your browser or Files app if prompted by Android.</div>
+                </div>
+              </div>
+              <div class="install-step">
+                <span class="step-num">3</span>
+                <div>
+                  <strong>Sign in &amp; Link Roblox</strong>
+                  <div style="font-size:0.86rem;color:var(--text-secondary);">Sign in with Google, authorize your Roblox account with OAuth 2.0, and pair your Studio plugin.</div>
+                </div>
+              </div>
+              <div class="install-step">
+                <span class="step-num">4</span>
+                <div>
+                  <strong>Connect Plugin &amp; Build</strong>
+                  <div style="font-size:0.86rem;color:var(--text-secondary);">Connect your HTTPS MCP endpoint or ask NOVA to prototype &amp; build directly in-game.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="legal">
+        <div class="container">
+          <div class="section-header" data-reveal>
+            <span class="section-kicker">Transparency &amp; Compliance</span>
+            <h2>Privacy Policy &amp; Terms of Service</h2>
+            <p>Review key privacy and service terms directly below, or open the full standalone legal documents.</p>
+          </div>
+
+          <div class="legal-card" data-reveal>
+            <div class="legal-tabs" role="tablist" aria-label="Legal documents">
+              <button class="legal-tab active" type="button" data-legal-tab="privacy">Privacy Policy</button>
+              <button class="legal-tab" type="button" data-legal-tab="terms">Terms of Service</button>
+            </div>
+
+            <div class="legal-panel active" data-legal-panel="privacy">
+              <p style="margin-top:0;color:var(--text-secondary);">
+                <strong style="color:var(--text-primary);">Effective Date:</strong> December 17, 2026 — NOVA AI processes only the data required to authenticate you, execute your prompts, and bridge authorized Roblox Studio or MCP endpoints.
+              </p>
+              <div class="legal-summary-grid">
+                <div class="legal-mini">
+                  <h4>Account &amp; Roblox OAuth Data</h4>
+                  <p>Google Sign-In and optional Roblox OAuth 2.0 PKCE permissions only receive identity scopes you explicitly approve.</p>
+                </div>
+                <div class="legal-mini">
+                  <h4>Prompts &amp; Workspace Settings</h4>
+                  <p>Submitted prompts, code, and project/MCP endpoint configurations are processed to fulfill requested engineering operations.</p>
+                </div>
+                <div class="legal-mini">
+                  <h4>Infrastructure Providers</h4>
+                  <p>Uses Firebase Authentication, Firestore, App Check, and Firebase AI Logic under Google security &amp; privacy safeguards.</p>
+                </div>
+                <div class="legal-mini">
+                  <h4>Your Controls &amp; Deletion</h4>
+                  <p>Disconnect integrations anytime, manage workspaces in-app, or contact the maintainer via GitHub for data inquiries.</p>
+                </div>
+              </div>
+              <a class="btn btn-secondary" href="./privacy-policy.html">Read Full Privacy Policy →</a>
+            </div>
+
+            <div class="legal-panel" data-legal-panel="terms">
+              <p style="margin-top:0;color:var(--text-secondary);">
+                <strong style="color:var(--text-primary);">Effective Date:</strong> December 17, 2026 — By installing or using NOVA AI, you agree to these usage, AI review, and third-party integration terms.
+              </p>
+              <div class="legal-summary-grid">
+                <div class="legal-mini">
+                  <h4>Review AI-Generated Output</h4>
+                  <p>You retain ownership of your content and remain responsible for reviewing, backing up, and testing scripts or builds before publishing.</p>
+                </div>
+                <div class="legal-mini">
+                  <h4>Roblox &amp; MCP Integrations</h4>
+                  <p>Third-party platforms remain governed by their own terms. Only connect trusted MCP endpoints and grant least-privilege scopes.</p>
+                </div>
+                <div class="legal-mini">
+                  <h4>Acceptable Use &amp; Secrets</h4>
+                  <p>Do not submit private passwords, client secrets, or malware, and do not attempt unauthorized access to NOVA services.</p>
+                </div>
+                <div class="legal-mini">
+                  <h4>Service Availability</h4>
+                  <p>Provided “as is” and “as available” as features evolve across Android releases, external APIs, and Studio plugin updates.</p>
+                </div>
+              </div>
+              <a class="btn btn-secondary" href="./terms-of-service.html">Read Full Terms of Service →</a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div>© 2026 <strong>NOVA AI</strong> • Built for Creators &amp; Engineers</div>
+        <div class="footer-links">
+          <a href="./privacy-policy.html">Privacy Policy</a>
+          <a href="./terms-of-service.html">Terms of Service</a>
+          <a href="./roblox-callback.html">OAuth Callback</a>
+          <a href="https://github.com/bochazard/NovaAi/releases/latest">Latest APK</a>
+          <a href="https://github.com/bochazard/NovaAi" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <script src="./assets/app.js"></script>
+</body>
+</html>

@@ -22,12 +22,18 @@ import com.example.data.remote.NovaManifestInfo
 import com.example.data.remote.NovaPluginStatusInfo
 import com.example.data.remote.NovaPullResult
 import com.example.data.remote.NovaSecurityGuard
+import android.content.Context
 import android.net.Uri
 import com.example.data.remote.RobloxAccountLink
 import com.example.data.remote.RobloxConnectionStore
 import com.example.data.remote.RobloxOAuthHelper
 import com.example.data.routing.ExecutionChannel
 import com.example.data.routing.NovaExecutionRouter
+import com.example.security.AppCheckDiagnostics
+import com.example.security.enableDeviceDebugTokenMode
+import com.example.security.saveCustomDebugToken
+import com.example.security.switchToRecaptchaMode
+import com.example.security.verifyAppCheckToken
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -91,6 +97,7 @@ class NovaEcosystemViewModel(
     val currentUserId: String,
     val isStandaloneMode: Boolean = workspaceRepo == null,
     private val robloxStore: RobloxConnectionStore? = null,
+    private val appContext: Context? = null,
 ) : ViewModel() {
 
     private val _selectedProjectId = MutableStateFlow<String?>(null)
@@ -122,6 +129,9 @@ class NovaEcosystemViewModel(
 
     private val _bannerFeedback = MutableStateFlow<String?>(null)
     val bannerFeedback: StateFlow<String?> = _bannerFeedback.asStateFlow()
+
+    private val _appCheckDiagnostics = MutableStateFlow(AppCheckDiagnostics())
+    val appCheckDiagnostics: StateFlow<AppCheckDiagnostics> = _appCheckDiagnostics.asStateFlow()
 
     // In-memory state used only when running standalone without Firebase config
     private val localProjects = MutableStateFlow(
@@ -231,6 +241,86 @@ class NovaEcosystemViewModel(
             _selectedProjectId.value = LOCAL_DEFAULT_PROJECT_ID
         }
         refreshBackendTelemetry()
+        refreshAppCheckDiagnostics(forceRefresh = false)
+    }
+
+    fun refreshAppCheckDiagnostics(forceRefresh: Boolean = false) {
+        val ctx = appContext ?: return
+        viewModelScope.launch {
+            _appCheckDiagnostics.update { it.copy(isChecking = true) }
+            val result = verifyAppCheckToken(ctx, forceRefresh = forceRefresh)
+            _appCheckDiagnostics.value = result
+        }
+    }
+
+    fun applyCustomAppCheckDebugToken(rawToken: String) {
+        val ctx = appContext ?: return
+        saveCustomDebugToken(ctx, rawToken).onSuccess {
+            _engineStreamState.value = EngineStreamState.Idle
+            _planState.value = PlanUiState.Idle
+            viewModelScope.launch {
+                _appCheckDiagnostics.update { it.copy(isChecking = true) }
+                val result = verifyAppCheckToken(ctx, forceRefresh = true)
+                _appCheckDiagnostics.value = result
+                _bannerFeedback.value = if (result.tokenReady) {
+                    "App Check Debug Token verified and active."
+                } else {
+                    "Debug token saved (${result.detail}). If you previously used another debug token, relaunch NOVA AI."
+                }
+            }
+        }.onFailure { err ->
+            _bannerFeedback.value = err.message ?: "Invalid debug token."
+        }
+    }
+
+    fun enableDeviceAppCheckDebugToken() {
+        val ctx = appContext ?: return
+        val token = enableDeviceDebugTokenMode(ctx)
+        _engineStreamState.value = EngineStreamState.Idle
+        viewModelScope.launch {
+            _appCheckDiagnostics.update { it.copy(isChecking = true, deviceDebugToken = token) }
+            val result = verifyAppCheckToken(ctx, forceRefresh = true)
+            _appCheckDiagnostics.value = result.copy(deviceDebugToken = result.deviceDebugToken.ifBlank { token })
+            _bannerFeedback.value = if (result.tokenReady) {
+                "Device Debug Token active."
+            } else {
+                "Copy the Device Debug Token and register it in Firebase Console → App Check → Manage debug tokens."
+            }
+        }
+    }
+
+    fun switchAppCheckToRecaptcha() {
+        val ctx = appContext ?: return
+        if (!switchToRecaptchaMode(ctx)) {
+            _bannerFeedback.value = "reCAPTCHA site key is not present in this build."
+            return
+        }
+        _engineStreamState.value = EngineStreamState.Idle
+        viewModelScope.launch {
+            _appCheckDiagnostics.update { it.copy(isChecking = true) }
+            val result = verifyAppCheckToken(ctx, forceRefresh = true)
+            _appCheckDiagnostics.value = result
+            _bannerFeedback.value = if (result.tokenReady) {
+                "reCAPTCHA Enterprise attestation active."
+            } else {
+                "reCAPTCHA check: ${result.detail}"
+            }
+        }
+    }
+
+    private suspend fun buildAppCheckErrorMessage(e: Exception, fallback: String): String {
+        val raw = e.localizedMessage?.trim().orEmpty()
+        val sanitizedRaw = NovaSecurityGuard.sanitizeExceptionMessage(e, fallback)
+        if (raw.contains("App Check", ignoreCase = true) || raw.contains("403")) {
+            val diag = appContext?.let { verifyAppCheckToken(it, forceRefresh = false) }
+                ?.also { _appCheckDiagnostics.value = it }
+            val providerDetail = diag?.let { status ->
+                val detail = status.detail.ifBlank { sanitizedRaw }
+                "Provider: ${status.mode}. $detail"
+            } ?: sanitizedRaw
+            return "Firebase App Check rejected this request (HTTP 403). $providerDetail"
+        }
+        return sanitizedRaw
     }
 
     fun activeProject(): NovaProject? {
@@ -426,12 +516,7 @@ class NovaEcosystemViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "NOVA Engine failed", e)
-                val raw = e.localizedMessage?.trim().orEmpty()
-                val msg = if (raw.contains("App Check", ignoreCase = true) || raw.contains("403")) {
-                    "Firebase App Check rejected this request (HTTP 403). Please verify App Check is provisioned for this build and relaunch NOVA AI."
-                } else {
-                    NovaSecurityGuard.sanitizeExceptionMessage(e, "NOVA Engine request failed. Please try again.")
-                }
+                val msg = buildAppCheckErrorMessage(e, "NOVA Engine request failed. Please try again.")
                 _engineStreamState.value = EngineStreamState.Error(msg)
                 recordAudit(project.id, AuditChannel.NOVA_ENGINE, "reasoning_turn", project.name, AuditStatus.ERROR, msg)
             }
@@ -964,9 +1049,9 @@ class NovaEcosystemViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Autonomous planning failed: ${e.javaClass.simpleName}")
+                Log.e(TAG, "Autonomous planning failed: ${e.javaClass.simpleName}", e)
                 _planState.value = PlanUiState.Error(
-                    NovaSecurityGuard.sanitizeExceptionMessage(e, "Failed to generate plan.")
+                    buildAppCheckErrorMessage(e, "Failed to generate plan.")
                 )
             }
         }
@@ -1179,12 +1264,7 @@ class NovaEcosystemViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "AI operations analysis failed after MCP connect", e)
-                val raw = e.localizedMessage?.trim().orEmpty()
-                val msg = if (raw.contains("App Check", ignoreCase = true) || raw.contains("403")) {
-                    "Firebase App Check rejected this request (HTTP 403). Please verify App Check is provisioned and relaunch NOVA AI."
-                } else {
-                    NovaSecurityGuard.sanitizeExceptionMessage(e, "AI operations analysis failed.")
-                }
+                val msg = buildAppCheckErrorMessage(e, "AI operations analysis failed.")
                 _studioAnalysisState.value = UiState.Error("$msg\n\n$deterministicAudit")
             }
         }

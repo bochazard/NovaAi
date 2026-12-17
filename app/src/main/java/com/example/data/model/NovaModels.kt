@@ -18,11 +18,15 @@ enum class ProjectPlatform(val label: String, val badge: String) {
     }
 }
 
-enum class ReasoningMode(val label: String, val subtitle: String) {
-    ARCHITECT("System Architect", "Multi-language code, APIs & design"),
-    DEEP_REASONING("Deep Reasoning", "Math, physics, algorithms & proof"),
-    STUDIO_BUILDER("Roblox Studio", "Luau, Workspace, GUI & game systems"),
-    MCP_ORCHESTRATOR("MCP Agent", "Tool orchestration & external clients");
+enum class ReasoningMode(
+    val label: String,
+    val shortLabel: String,
+    val subtitle: String,
+) {
+    ARCHITECT("System Architect", "Architect", "Multi-language code, APIs & design"),
+    DEEP_REASONING("Deep Reasoning", "Reasoning", "Math, physics, algorithms & proof"),
+    STUDIO_BUILDER("Roblox Studio", "Studio", "Luau, Workspace, GUI & game systems"),
+    MCP_ORCHESTRATOR("MCP Agent", "MCP", "Tool orchestration & external clients");
 
     companion object {
         fun safeValueOf(raw: String): ReasoningMode =
