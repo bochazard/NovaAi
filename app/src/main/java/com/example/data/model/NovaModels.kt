@@ -23,7 +23,7 @@ enum class ReasoningMode(
     val shortLabel: String,
     val subtitle: String,
 ) {
-    ARCHITECT("System Architect", "Architect", "Multi-language code, APIs & design"),
+    ARCHITECT("General AI", "General", "Everyday help, coding & design"),
     DEEP_REASONING("Deep Reasoning", "Reasoning", "Math, physics, algorithms & proof"),
     STUDIO_BUILDER("Roblox Studio", "Studio", "Luau, Workspace, GUI & game systems"),
     MCP_ORCHESTRATOR("MCP Agent", "MCP", "Tool orchestration & external clients");
