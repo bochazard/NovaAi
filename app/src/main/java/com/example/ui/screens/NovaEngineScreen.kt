@@ -348,11 +348,9 @@ private fun ReasoningChatBody(
 @Composable
 private fun GeminiFloatingComposerBar(
     promptText: String,
-    selectedMode: ReasoningMode,
     attachedBitmap: Bitmap?,
     streamState: EngineStreamState,
     onPromptChange: (String) -> Unit,
-    onSelectMode: (ReasoningMode) -> Unit,
     onOpenPlanner: () -> Unit,
     onAttachImage: () -> Unit,
     onClearImage: () -> Unit,
