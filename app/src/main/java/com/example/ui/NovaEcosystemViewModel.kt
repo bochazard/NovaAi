@@ -474,123 +474,28 @@ class NovaEcosystemViewModel(
                     detail = "Generated locally on-device using LiteRT-LM.",
                 )
                 _engineStreamState.value = EngineStreamState.Idle
-                return@launch
-                val effectiveAiRepo = aiRepo ?: NovaEngineRepository()
-                val telemetrySnapshot = buildLiveTelemetrySnapshot()
-                var latestPartial = ""
-                val reply = effectiveAiRepo.streamReasoningTurn(
-                    userPrompt = trimmed,
-                    mode = mode,
-                    projectContext = project.contextSummary,
-                    studioTelemetrySnapshot = telemetrySnapshot,
-                    recentMessages = recentHistory,
-                    attachedImage = attachedImage,
-                    toolExecutor = { toolName, args ->
-                        executeNovaChatTool(
-                            project = activeProject() ?: project,
-                            toolName = toolName,
-                            args = args,
-                            onProgress = { stepLabel ->
-                                val preview = if (latestPartial.isBlank()) {
-                                    stepLabel
-                                } else {
-                                    "$latestPartial\n\n$stepLabel"
-                                }
-                                _engineStreamState.value = EngineStreamState.Streaming(preview)
-                            },
-                        )
-                    },
-                    onToolProgress = { statusLabel ->
-                        val preview = if (latestPartial.isBlank()) {
-                            statusLabel
-                        } else {
-                            "$latestPartial\n\n$statusLabel"
-                        }
-                        _engineStreamState.value = EngineStreamState.Streaming(preview)
-                    },
-                    onChunk = { partial ->
-                        latestPartial = partial
-                        _engineStreamState.value = EngineStreamState.Streaming(partial)
-                    },
-                )
-
-                val finalContent = reply.ifBlank {
-                    effectiveAiRepo.generateAutonomousReasoningFallback(
-                        userPrompt = trimmed,
-                        mode = mode,
-                        projectContext = project.contextSummary,
-                        studioTelemetrySnapshot = telemetrySnapshot,
-                        attachedImage = attachedImage,
-                        toolExecutor = { toolName, args ->
-                            executeNovaChatTool(project = activeProject() ?: project, toolName = toolName, args = args)
-                        },
-                        onChunk = { partial ->
-                            _engineStreamState.value = EngineStreamState.Streaming(partial)
-                        },
-                    )
-                }
-
-                val extractedCode = extractFirstCodeBlock(finalContent)
-                recordMessage(
-                    projectId = project.id,
-                    role = "NOVA",
-                    mode = mode,
-                    content = finalContent,
-                    codeSnippet = extractedCode.second,
-                    codeLanguage = extractedCode.first,
-                )
-                recordAudit(
-                    projectId = project.id,
-                    channel = AuditChannel.NOVA_ENGINE,
-                    action = "reasoning_turn:${mode.name}",
-                    target = project.name,
-                    status = AuditStatus.SUCCESS,
-                    detail = "Generated ${finalContent.length} chars (${extractedCode.first.ifBlank { "text" }})",
-                )
-                _engineStreamState.value = EngineStreamState.Idle
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "NOVA Engine exception caught; deploying zero-error autonomous fallback", e)
-                try {
-                    val effectiveAiRepo = aiRepo ?: NovaEngineRepository()
-                    val fallbackReply = effectiveAiRepo.generateAutonomousReasoningFallback(
-                        userPrompt = trimmed,
-                        mode = mode,
-                        projectContext = project.contextSummary,
-                        studioTelemetrySnapshot = buildLiveTelemetrySnapshot(),
-                        attachedImage = attachedImage,
-                        toolExecutor = { toolName, args ->
-                            executeNovaChatTool(project = activeProject() ?: project, toolName = toolName, args = args)
-                        },
-                        onChunk = { partial ->
-                            _engineStreamState.value = EngineStreamState.Streaming(partial)
-                        },
-                    )
-                    val extractedCode = extractFirstCodeBlock(fallbackReply)
-                    recordMessage(
-                        projectId = project.id,
-                        role = "NOVA",
-                        mode = mode,
-                        content = fallbackReply,
-                        codeSnippet = extractedCode.second,
-                        codeLanguage = extractedCode.first,
-                    )
-                    recordAudit(
-                        projectId = project.id,
-                        channel = AuditChannel.NOVA_ENGINE,
-                        action = "reasoning_turn:${mode.name}",
-                        target = project.name,
-                        status = AuditStatus.SUCCESS,
-                        detail = "Autonomous generated ${fallbackReply.length} chars (${extractedCode.first.ifBlank { "text" }})",
-                    )
-                } catch (e2: Exception) {
-                    Log.e(TAG, "Autonomous fallback recovery error", e2)
-                } finally {
-                    _engineStreamState.value = EngineStreamState.Idle
-                }
+                Log.e(TAG, "NOVA on-device inference failed; no cloud fallback is configured.", e)
+                recordAudit(
+                    projectId = project.id,
+                    channel = AuditChannel.NOVA_ENGINE,
+                    action = "local_inference",
+                    target = project.name,
+                    status = AuditStatus.ERROR,
+                    detail = e.message ?: "Local inference failed.",
+                )
+                _engineStreamState.value = EngineStreamState.Error(
+                    e.message ?: "NOVA's local model could not generate a response."
+                )
             }
         }
+    }
+
+    override fun onCleared() {
+        localAiEngine?.close()
+        super.onCleared()
     }
 
     private fun argString(args: Map<String, JsonElement>, key: String, default: String = ""): String {
