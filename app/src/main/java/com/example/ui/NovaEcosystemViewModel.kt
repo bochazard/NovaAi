@@ -996,33 +996,66 @@ class NovaEcosystemViewModel(
         viewModelScope.launch {
             _planState.value = PlanUiState.Loading
             try {
-                val effectiveAiRepo = aiRepo ?: NovaEngineRepository()
-                val plan = effectiveAiRepo.generateAutonomousPlan(
-                    goal = trimmed,
-                    projectContext = project.contextSummary,
-                    studioTelemetrySnapshot = buildLiveTelemetrySnapshot(),
-                    targetHint = targetHint,
+                val engine = localAiEngine
+                    ?: throw IllegalStateException("NOVA's on-device model is unavailable.")
+                val rawPlan = engine.generate(
+                    prompt = """
+                        Create a safe, ordered implementation plan for this goal: $trimmed
+                        Target: $targetHint
+                        Return ONLY one valid JSON object with keys:
+                        goal, reasoningSummary, architectureNotes, steps.
+                        steps must be an array of objects with keys:
+                        stepNumber, title, targetPlatform, actionType, targetPath,
+                        payloadPreview, verificationCheck, requiresConfirmation.
+                        Mark destructive or externally modifying steps requiresConfirmation=true.
+                    """.trimIndent(),
+                    projectId = "${project.id}:planner",
+                    projectContext = project.contextSummary + "\n" + buildLiveTelemetrySnapshot(),
+                    recentHistory = emptyList(),
+                    hasAttachedImage = false,
+                    onStatus = {},
+                    onChunk = {},
+                )
+                val jsonStart = rawPlan.indexOf('{')
+                val jsonEnd = rawPlan.lastIndexOf('}')
+                check(jsonStart >= 0 && jsonEnd > jsonStart) { "Local model did not return a valid JSON plan." }
+                val json = org.json.JSONObject(rawPlan.substring(jsonStart, jsonEnd + 1))
+                val stepsJson = json.optJSONArray("steps")
+                    ?: throw IllegalStateException("Local plan is missing its steps array.")
+                val steps = (0 until stepsJson.length()).map { index ->
+                    val step = stepsJson.getJSONObject(index)
+                    AutonomousPlanStep(
+                        stepNumber = step.optInt("stepNumber", index + 1),
+                        title = step.optString("title", "Plan step ${index + 1}"),
+                        targetPlatform = step.optString("targetPlatform", targetHint),
+                        actionType = step.optString("actionType", "manual_review"),
+                        targetPath = step.optString("targetPath", ""),
+                        payloadPreview = step.optString("payloadPreview", ""),
+                        verificationCheck = step.optString("verificationCheck", "Review the result manually."),
+                        requiresConfirmation = step.optBoolean("requiresConfirmation", true),
+                    )
+                }
+                check(steps.isNotEmpty()) { "Local model returned a plan with no steps." }
+                val plan = AutonomousPlan(
+                    goal = json.optString("goal", trimmed),
+                    reasoningSummary = json.optString("reasoningSummary", ""),
+                    architectureNotes = json.optString("architectureNotes", ""),
+                    steps = steps,
                 )
                 _planState.value = PlanUiState.Ready(plan)
                 recordAudit(
                     projectId = project.id,
                     channel = AuditChannel.NOVA_ENGINE,
-                    action = "autonomous_plan",
+                    action = "local_autonomous_plan",
                     target = targetHint,
                     status = AuditStatus.SUCCESS,
-                    detail = "Planned ${plan.steps.size} executable steps for: ${plan.goal.take(100)}",
+                    detail = "Generated ${plan.steps.size} plan steps locally.",
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "Autonomous planning error recovered with local synthesis", e)
-                val fallbackPlan = NovaEngineRepository().generateAutonomousPlan(
-                    goal = trimmed,
-                    projectContext = project.contextSummary,
-                    studioTelemetrySnapshot = buildLiveTelemetrySnapshot(),
-                    targetHint = targetHint,
-                )
-                _planState.value = PlanUiState.Ready(fallbackPlan)
+                Log.e(TAG, "Local autonomous planning failed.", e)
+                _planState.value = PlanUiState.Error(e.message ?: "Local planning failed.")
             }
         }
     }
@@ -1214,18 +1247,7 @@ class NovaEcosystemViewModel(
                 robloxLink = _robloxLink.value,
             )
 
-            val report = try {
-                val effectiveAiRepo = aiRepo ?: NovaEngineRepository()
-                effectiveAiRepo.analyzeStudioOperations(
-                    projectContext = "Connected MCP Endpoint: $validatedUrl\n${project.contextSummary}",
-                    studioTelemetrySnapshot = telemetrySnapshot,
-                ).ifBlank { deterministicAudit }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "AI operations analysis fallback to deterministic report", e)
-                deterministicAudit
-            }
+            val report = deterministicAudit
             _studioAnalysisState.value = UiState.Success(report)
             _bannerFeedback.value = if (updatedManifest?.reachable == true) {
                 "Plugin connected & AI operations audit completed."
@@ -1291,24 +1313,7 @@ class NovaEcosystemViewModel(
                 robloxLink = _robloxLink.value,
             )
 
-            val analysisReport = if (aiRepo != null) {
-                try {
-                    val aiReport = aiRepo.analyzeStudioOperations(
-                        projectContext = project?.contextSummary.orEmpty(),
-                        studioTelemetrySnapshot = telemetrySnapshot,
-                    )
-                    aiReport.ifBlank { deterministicAudit }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w(TAG, "AI studio operations audit fell back to deterministic report", e)
-                    val note = NovaSecurityGuard.sanitizeExceptionMessage(e, "AI deep audit unavailable.")
-                    "$deterministicAudit\n\nNote: $note"
-                }
-            } else {
-                deterministicAudit
-            }
-
+            val analysisReport = deterministicAudit
             _studioAnalysisState.value = UiState.Success(analysisReport)
             if (project != null) {
                 recordAudit(
