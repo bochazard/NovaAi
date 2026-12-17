@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.data.ai.NovaEngineRepository
 import com.example.data.ai.NovaLocalEngine
 import com.example.data.firestore.NovaWorkspaceRepository
 import com.example.data.model.AuditChannel
@@ -93,7 +92,6 @@ data class BackendState(
 @OptIn(ExperimentalCoroutinesApi::class)
 class NovaEcosystemViewModel(
     private val workspaceRepo: NovaWorkspaceRepository?,
-    private val aiRepo: NovaEngineRepository?,
     private val backendRepo: NovaBackendRepository,
     val currentUserId: String,
     val isStandaloneMode: Boolean = workspaceRepo == null,
