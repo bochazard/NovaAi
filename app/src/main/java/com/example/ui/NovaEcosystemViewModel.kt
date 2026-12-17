@@ -650,7 +650,7 @@ class NovaEcosystemViewModel(
         }
         runCatching {
             context.startActivity(client.authorizationIntent())
-            _isConnectingRoblox.value = true
+            _isConnectingRoblox.value = false
         }.onFailure { error ->
             _isConnectingRoblox.value = false
             _bannerFeedback.value = NovaSecurityGuard.sanitizeExceptionMessage(
