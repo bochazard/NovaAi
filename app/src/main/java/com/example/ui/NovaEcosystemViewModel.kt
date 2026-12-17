@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ai.NovaEngineRepository
+import com.example.data.ai.NovaLocalEngine
 import com.example.data.firestore.NovaWorkspaceRepository
 import com.example.data.model.AuditChannel
 import com.example.data.model.AuditStatus
@@ -99,6 +100,7 @@ class NovaEcosystemViewModel(
     private val robloxStore: RobloxConnectionStore? = null,
     private val appContext: Context? = null,
 ) : ViewModel() {
+    private val localAiEngine = appContext?.let { NovaLocalEngine(it) }
 
     private val _selectedProjectId = MutableStateFlow<String?>(null)
     val selectedProjectId: StateFlow<String?> = _selectedProjectId.asStateFlow()
@@ -439,6 +441,40 @@ class NovaEcosystemViewModel(
             )
 
             try {
+                val localEngine = localAiEngine
+                    ?: throw IllegalStateException("NOVA's on-device engine could not be initialized on this device.")
+                val finalContent = localEngine.generate(
+                    prompt = trimmed,
+                    projectId = project.id,
+                    projectContext = project.contextSummary,
+                    recentHistory = recentHistory.map { it.role to it.content },
+                    hasAttachedImage = attachedImage != null,
+                    onStatus = { status ->
+                        _engineStreamState.value = EngineStreamState.Streaming(status)
+                    },
+                    onChunk = { partial ->
+                        _engineStreamState.value = EngineStreamState.Streaming(partial)
+                    },
+                )
+                val extractedCode = extractFirstCodeBlock(finalContent)
+                recordMessage(
+                    projectId = project.id,
+                    role = "NOVA",
+                    mode = mode,
+                    content = finalContent,
+                    codeSnippet = extractedCode.second,
+                    codeLanguage = extractedCode.first,
+                )
+                recordAudit(
+                    projectId = project.id,
+                    channel = AuditChannel.NOVA_ENGINE,
+                    action = "local_inference",
+                    target = project.name,
+                    status = AuditStatus.SUCCESS,
+                    detail = "Generated locally on-device using LiteRT-LM.",
+                )
+                _engineStreamState.value = EngineStreamState.Idle
+                return@launch
                 val effectiveAiRepo = aiRepo ?: NovaEngineRepository()
                 val telemetrySnapshot = buildLiveTelemetrySnapshot()
                 var latestPartial = ""
