@@ -1,0 +1,60 @@
+name: NOVA Model Training Smoke Test
+
+on:
+  push:
+    paths:
+      - "nova-model/**"
+      - ".github/workflows/nova-model-ci.yml"
+  pull_request:
+    paths:
+      - "nova-model/**"
+      - ".github/workflows/nova-model-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cpu-smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: nova-model/requirements.txt
+      - name: Install training dependencies
+        run: pip install -r nova-model/requirements.txt
+      - name: Create a tiny synthetic corpus
+        run: |
+          mkdir -p data artifacts
+          python - <<'PY'
+          from pathlib import Path
+          sample = "NOVA learns language by predicting the next token. This is a pipeline smoke test.\n"
+          Path("data/smoke.txt").write_text(sample * 600, encoding="utf-8")
+          PY
+      - name: Train tokenizer
+        run: python nova-model/nova_train.py tokenizer --input data/smoke.txt --output artifacts/tokenizer --vocab-size 256
+      - name: Run two CPU training steps
+        run: >-
+          python nova-model/nova_train.py train
+          --data data/smoke.txt
+          --tokenizer artifacts/tokenizer.model
+          --out artifacts/checkpoints
+          --steps 2
+          --batch-size 4
+          --context 32
+          --width 32
+          --layers 2
+          --heads 4
+          --eval-every 1
+      - name: Generate from saved checkpoint
+        run: >-
+          python nova-model/nova_train.py generate
+          --checkpoint artifacts/checkpoints/latest.pt
+          --tokenizer artifacts/tokenizer.model
+          --prompt "NOVA learns"
+          --new-tokens 5
+          --top-k 5
