@@ -1,0 +1,28 @@
+# NOVA Model Training Lab
+
+This directory is a separate research project for training NOVA's own language model. It does not replace the Android app's current inference engine. The model in this project is initialized from random weights; it does not load Qwen, Llama, Gemma, or any other pretrained model.
+
+## What is included
+
+- A decoder-only causal Transformer implemented in PyTorch.
+- A SentencePiece BPE tokenizer trained from your corpus.
+- A next-token pretraining loop, validation loss, checkpoints, and text generation.
+- A deliberately small starter configuration (256 hidden dimensions, 6 layers, 8 attention heads, 256-token context by default). This is an experiment, not a ChatGPT-class model.
+
+## Run it
+
+Use a free hosted GPU notebook when one is available. Your Android phone can manage GitHub and monitor training, but it is not a practical device for training a capable language model. Free GPU sessions are temporary; save checkpoints to persistent storage.
+
+1. Install Python 3.10+ and `pip install -r nova-model/requirements.txt`.
+2. Prepare `data/corpus.txt` using text/code you own or are licensed to use. Do not include private user data or scrape content against its terms.
+3. Train tokenizer: `python nova-model/nova_train.py tokenizer --input data/corpus.txt --output artifacts/nova-tokenizer --vocab-size 8000`.
+4. Pretrain from random initialization: `python nova-model/nova_train.py train --data data/corpus.txt --tokenizer artifacts/nova-tokenizer.model --out artifacts/checkpoints`.
+5. Generate: `python nova-model/nova_train.py generate --checkpoint artifacts/checkpoints/latest.pt --tokenizer artifacts/nova-tokenizer.model --prompt "NOVA is"`.
+
+For a smoke test, reduce `--context`, `--width`, `--layers`, `--heads`, `--steps`, and `--batch-size`. The corpus must be large enough to provide both training and validation tokens. If GPU memory runs out, reduce batch size and model dimensions.
+
+## Important limits
+
+A small model trained on a small corpus will mostly learn local text patterns; it will not automatically become a reliable conversational assistant. Building a capable assistant requires much more licensed data, compute, instruction tuning, evaluation, safety work, and a separately hosted inference service. This repository contains training code only—not trained weights, a hosted endpoint, or a completed AI model.
+
+The model architecture and resulting weights are NOVA project artifacts. Dataset rights remain with their respective owners. Record corpus sources and licenses for every training run. Do not commit datasets, checkpoints, secrets, or personal information to GitHub.
