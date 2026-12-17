@@ -444,6 +444,7 @@ class NovaEcosystemViewModel(
                 val finalContent = localEngine.generate(
                     prompt = trimmed,
                     projectId = project.id,
+                    assistantMode = mode.name,
                     projectContext = project.contextSummary,
                     recentHistory = recentHistory.map { it.role to it.content },
                     hasAttachedImage = attachedImage != null,
@@ -1008,6 +1009,7 @@ class NovaEcosystemViewModel(
                         Mark destructive or externally modifying steps requiresConfirmation=true.
                     """.trimIndent(),
                     projectId = "${project.id}:planner",
+                    assistantMode = "STUDIO_BUILDER",
                     projectContext = project.contextSummary + "\n" + buildLiveTelemetrySnapshot(),
                     recentHistory = emptyList(),
                     hasAttachedImage = false,
