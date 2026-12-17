@@ -155,11 +155,9 @@ fun StudioConnectScreen(
     var robloxUsernameInput by remember(robloxLink.username) {
         mutableStateOf(robloxLink.username)
     }
-    var robloxPlaceIdInput by remember(robloxLink.placeId) { mutableStateOf(robloxLink.placeId) }
     var filterAccountText by remember { mutableStateOf("") }
     var isAccordionExpanded by remember { mutableStateOf(true) }
 
-    val baseAccounts = remember { emptyList<String>() }
     val displayedAccounts = remember(filterAccountText, robloxLink.username, robloxLink.isConnected) {
         if (!robloxLink.isConnected || robloxLink.username.isBlank()) emptyList()
         else if (filterAccountText.isBlank()) listOf(robloxLink.username)
@@ -204,7 +202,7 @@ fun StudioConnectScreen(
                 LockConnectorLine()
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     RobloxAvatarBadge(
-                        username = robloxUsernameInput.ifBlank { "ZitroLee" },
+                        username = robloxUsernameInput.ifBlank { "Not connected" },
                         sizeDp = 64.dp,
                     )
                     Spacer(Modifier.height(6.dp))
