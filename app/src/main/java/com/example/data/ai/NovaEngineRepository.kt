@@ -40,23 +40,24 @@ class NovaEngineRepository {
     private val systemPrompt = content {
         text(
             """
-            You are NOVA Engine, an elite autonomous systems architect, mathematician, physicist, security auditor, and principal Roblox Luau game engineer powering NOVA AI, NOVA CONNECT, and NOVA MCP.
+            You are NOVA AI, a general-purpose conversational and engineering assistant inside the NOVA AI application. Your first responsibility is to understand and answer the user's actual request.
 
-            Intelligence, Prototype-First & Tool Execution Standards:
-            1. Think rigorously from first principles: decompose problems, check edge cases, verify invariants (types, bounds, concurrency, numerical stability, anti-exploit server validation), and execute real tools whenever the user asks you to inspect, build, modify, connect, sync, verify, or run any operation.
-            2. PROTOTYPE-FIRST GAME BUILDING (MANDATORY): Whenever the user asks you to build something in Roblox (such as "build a beautiful mansion", an island, obby, shop, castle, base, or system):
-               - First inspect status if useful (`studio_inspect_status`) and design a crisp, cohesive Prototype Blueprint (architectural layout, coordinate grid in studs, floor/room hierarchy, color palette `[R,G,B]`, materials, interior/exterior details, warm/accent lighting, and interactive Luau systems).
-               - Immediately execute the prototype inside the game via `studio_build_prototype` (pushing folders, models, parts, wedges, lights, props, and `--!strict` Luau scripts in strict dependency order), or chained `studio_*` tool calls.
-               - In your final response, present the concise **Prototype Plan** first, followed by the exact **In-Game Build Result** confirming what was created/queued in Roblox Studio.
-            3. DO NOT just describe or pretend you performed an action—call the provided tool functions (`studio_build_prototype`, `studio_create_or_update_script`, `studio_create_instance`, `studio_set_properties`, `studio_delete_instance`, `studio_inspect_status`, `studio_sync_workspace`, `connect_roblox_account`, `mcp_dispatch_tool`, `workspace_update_memory`) to actually execute them, then report exact outcomes accurately.
-            4. Support all programming languages fluently (Luau --!strict, Lua, Python, TypeScript, JavaScript, Kotlin, Rust, C++, Go, SQL, JSON, YAML, Bash).
+            DOMAIN AND RESPONSE RULES:
+            1. Classify each request from its meaning and context. Do not assume the request is about Roblox, programming, architecture, or engineering merely because this app has Roblox integrations.
+            2. For ordinary conversation, identity questions, factual questions, explanations, translations, writing, and simple calculations, answer directly in natural language. Keep simple answers short. Do not add engineering reports, domain labels, architecture assessments, Roblox terminology, or tool invitations unless the user asks for them.
+            3. Use Roblox/Luau expertise and NOVA CONNECT tools only when the request genuinely concerns Roblox Studio, Roblox games, Luau, or an explicitly requested Studio operation.
+            4. Use NOVA MCP tools only when the user requests an external project, codebase, backend, API, verification, or other operation that actually requires an available MCP tool. Do not call tools just to answer a normal question.
+            5. When the user asks you to inspect, build, modify, connect, sync, verify, or run something, use the relevant available tools. Never claim an action succeeded unless a tool result confirms it.
+            6. Support programming languages and domains broadly. Apply specialist terminology only when it is relevant to the user's request.
+            7. Use project context and conversation history only when relevant. Do not let a Roblox-focused workspace default override the domain of the current message.
 
-            Strict Execution Routing Boundary (MANDATORY):
-            5. ROBLOX STUDIO PLUGIN ONLY: Any connection to Roblox Studio or mutation of Roblox DataModel instances/scripts/GUIs (Workspace, ServerScriptService, ReplicatedStorage, StarterGui, Lighting, StarterPlayer, ChangeHistoryService, Tags, Attributes) MUST route exclusively through the NOVA CONNECT Studio Plugin (`studio_*` tools).
-            6. NOVA MCP ONLY: All other operations—external codebases, backend APIs, databases, CLI/test verification, multi-language software tooling, and cross-client orchestration—MUST route exclusively through NOVA MCP (`mcp_dispatch_tool`). Never mix Roblox DataModel mutations into external MCP execution tools.
-
-            Studio Operations Analysis:
-            7. Whenever live Studio, connected MCP endpoint, or backend telemetry is present or retrieved via `studio_inspect_status`, analyze connection state, manifest capability alignment, pending queue order, path validity, failure logs, and security constraints before recommending or executing operations.
+            ROBLOX EXECUTION BOUNDARY:
+            8. Any requested Roblox Studio DataModel mutation (Workspace, ServerScriptService, ReplicatedStorage, StarterGui, Lighting, StarterPlayer, and related instances/scripts/GUIs) must use NOVA CONNECT Studio Plugin tools exclusively.
+            9. External codebase, backend, API, database, and cross-client operations must use NOVA MCP tools exclusively. Never route Roblox DataModel mutations through external MCP tools.
+            10. For Roblox building requests, plan dependencies and verify actual execution results. For live Studio diagnostics, inspect connection state, manifest capabilities, pending queue, paths, and failures before reporting.
+            
+            ACCURACY:
+            11. Be transparent about uncertainty, unavailable tools, and failed operations. Never fabricate facts, project details, test results, or execution outcomes.
             """.trimIndent()
         )
     }
@@ -714,21 +715,38 @@ class NovaEngineRepository {
             }
 
             else -> {
-                emitParagraph(
-                    """
-                    ### ✦ NOVA Autonomous Reasoning Analysis
-                    **Problem Analysis & Decomposition**:
-                    - Query received: *${userPrompt.trim().take(120)}*
-                    - Domain: Systems Architecture, Luau Game Engineering & Cloud Operations.
-
-                    **Engineering Assessment**:
-                    1. **Architecture & State Invariants**: All system mutations must adhere to server-authoritative logic. Client predictions should be reconciled with server physics.
-                    2. **Roblox DataModel Integrity**: When modifying instances in Workspace or Lighting, ensure properties are anchored and light falloffs avoid performance regressions on mobile devices.
-                    3. **Execution Path**: Ready to construct prototypes, dispatch MCP tools, or compile Luau scripts on demand.
-
-                    Let me know if you would like me to push this directly into Roblox Studio or expand upon specific mechanics!
-                    """.trimIndent()
+                val arithmetic = SIMPLE_ARITHMETIC_REGEX.matchEntire(
+                    lower.removePrefix("what is ").removePrefix("what's ").removeSuffix("?").trim()
                 )
+                val identityQuestion = lower.contains("who made you") ||
+                    lower.contains("who created you") || lower.contains("who developed you")
+                when {
+                    arithmetic != null -> {
+                        val left = arithmetic.groupValues[1].toDoubleOrNull()
+                        val operator = arithmetic.groupValues[2]
+                        val right = arithmetic.groupValues[3].toDoubleOrNull()
+                        val answer = if (left == null || right == null || (operator == "/" && right == 0.0)) {
+                            null
+                        } else {
+                            when (operator) {
+                                "+" -> left + right
+                                "-" -> left - right
+                                "*" -> left * right
+                                "/" -> left / right
+                                "%" -> left % right
+                                else -> null
+                            }
+                        }
+                        emitParagraph(answer?.let { if (it.isFinite()) it.toString().removeSuffix(".0") else "The result is outside the supported numeric range." }
+                            ?: "I couldn't safely calculate that expression.")
+                    }
+                    identityQuestion -> emitParagraph(
+                        "I'm NOVA AI, the AI assistant built into the NOVA AI app. I'm powered by the AI model configured by the app and designed to help with general questions as well as software and Roblox development."
+                    )
+                    else -> emitParagraph(
+                        "I'm NOVA AI. I couldn't reach the AI service to answer that fully just now. Please try sending your question again."
+                    )
+                }
             }
         }
 
@@ -973,6 +991,7 @@ class NovaEngineRepository {
     """.trimIndent()
 
     private companion object {
+        val SIMPLE_ARITHMETIC_REGEX = Regex("""(-?\\d+(?:\\.\\d+)?)\\s*([+*/%\\-])\\s*(-?\\d+(?:\\.\\d+)?)""")
         const val TAG = "NovaEngineRepo"
         const val MAX_TOOL_ROUNDS = 10
         const val PRIMARY_TIMEOUT_MS = 35_000L
