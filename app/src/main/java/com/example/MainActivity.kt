@@ -92,6 +92,8 @@ import com.example.data.ai.NovaEngineRepository
 import com.example.data.firestore.NovaWorkspaceRepository
 import com.example.data.remote.NovaBackendRepository
 import com.example.data.remote.RobloxConnectionStore
+import com.example.data.remote.RobloxOAuthClient
+import com.example.data.remote.RobloxOAuthCallbackBus
 import com.example.security.configureAppCheck
 import com.example.ui.NovaEcosystemViewModel
 import com.example.ui.UiState
@@ -162,6 +164,7 @@ private val novaDestinations = listOf(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        RobloxOAuthCallbackBus.publish(intent?.data)
 
         // STEP 1: Configure App Check with launch intent before setContent, ViewModels, or Firebase calls
         configureAppCheck(this, intent)
@@ -172,6 +175,12 @@ class MainActivity : ComponentActivity() {
                 AppContent()
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        RobloxOAuthCallbackBus.publish(intent.data)
     }
 }
 
@@ -246,6 +255,7 @@ private fun NovaAuthenticatedShell(
                     "APPLICATION_KEY missing from CreationExtras"
                 }
                 val robloxStore = RobloxConnectionStore(app.applicationContext)
+                val robloxOAuthClient = RobloxOAuthClient(app.applicationContext)
                 val aiRepo = NovaEngineRepository()
                 if (firebaseReady) {
                     val databaseId = app.getString(R.string.firestore_database_id)
@@ -257,6 +267,7 @@ private fun NovaAuthenticatedShell(
                         currentUserId = currentUserId,
                         isStandaloneMode = false,
                         robloxStore = robloxStore,
+                        robloxOAuthClient = robloxOAuthClient,
                     )
                 } else {
                     NovaEcosystemViewModel(
@@ -266,11 +277,18 @@ private fun NovaAuthenticatedShell(
                         currentUserId = currentUserId,
                         isStandaloneMode = true,
                         robloxStore = robloxStore,
+                        robloxOAuthClient = robloxOAuthClient,
                     )
                 }
             }
         }
     )
+
+    LaunchedEffect(viewModel) {
+        RobloxOAuthCallbackBus.events.collect { callback ->
+            viewModel.completeRobloxOAuth(callback)
+        }
+    }
 
     val projectsState by viewModel.projectsState.collectAsStateWithLifecycle()
     val selectedProjectId by viewModel.selectedProjectId.collectAsStateWithLifecycle()
@@ -476,7 +494,7 @@ private fun NovaAuthenticatedShell(
                                     onRefreshTelemetry = viewModel::refreshBackendTelemetry,
                                     onSyncWorkspace = viewModel::syncWorkspaceToBackend,
                                     onAnalyzeStudioOps = viewModel::analyzeAllStudioOperations,
-                                    onConnectRoblox = viewModel::connectRobloxAccount,
+                                    onConnectRoblox = { viewModel.startRobloxOAuth(context) },
                                     onDisconnectRoblox = viewModel::disconnectRobloxAccount,
                                     onTestStudioConnection = viewModel::testAndConnectStudioBridge,
                                     onToggleAutoReconnect = viewModel::toggleAutoReconnect,
