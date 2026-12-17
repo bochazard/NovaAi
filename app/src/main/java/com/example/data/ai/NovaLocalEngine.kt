@@ -131,10 +131,12 @@ class NovaLocalEngine(context: Context) : AutoCloseable {
     private var engine: Engine? = null
     private var conversation: Conversation? = null
     private var activeProjectId: String? = null
+    private var activeAssistantMode: String? = null
 
     suspend fun generate(
         prompt: String,
         projectId: String,
+        assistantMode: String = "GENERAL",
         projectContext: String,
         recentHistory: List<Pair<String, String>>,
         hasAttachedImage: Boolean,
@@ -154,7 +156,7 @@ class NovaLocalEngine(context: Context) : AutoCloseable {
 
         onStatus("Loading NOVA's local model into memory…")
         withContext(dispatcher) {
-            ensureEngine(projectId, projectContext, recentHistory)
+            ensureEngine(projectId, assistantMode, projectContext, recentHistory)
             val output = StringBuilder()
             checkNotNull(conversation).sendMessageAsync(prompt).collect { chunk ->
                 val text = chunk.toString()
@@ -253,6 +255,7 @@ class NovaLocalEngine(context: Context) : AutoCloseable {
 
     private fun ensureEngine(
         projectId: String,
+        assistantMode: String,
         projectContext: String,
         recentHistory: List<Pair<String, String>>,
     ) {
@@ -280,19 +283,50 @@ class NovaLocalEngine(context: Context) : AutoCloseable {
             }
         }
 
-        if (conversation == null || activeProjectId != projectId) {
+        if (conversation == null || activeProjectId != projectId || activeAssistantMode != assistantMode) {
             conversation?.close()
             val historyContext = recentHistory.takeLast(8).joinToString("\n") { (role, text) ->
                 "${role.uppercase()}: ${text.take(1200)}"
             }
+            val profileInstructions = when (assistantMode.uppercase()) {
+                "STUDIO_BUILDER" -> """
+                    You are NOVA Studio Builder, an expert Roblox game-development assistant.
+                    Focus on Luau, Roblox Studio, game architecture, gameplay systems, UI, performance,
+                    replication, security, and mobile controls. For code requests, provide complete,
+                    syntactically valid Luau and state the exact script type and Explorer location
+                    (Script, LocalScript, or ModuleScript). Separate server and client responsibilities.
+                    Validate all client requests on the server; never trust client-supplied currency,
+                    ownership, damage, rewards, or purchase results. Use RemoteEvents/RemoteFunctions
+                    deliberately, avoid yielding inside critical state mutations, and handle DataStore
+                    failures with pcall and sensible retries. Preserve existing project systems:
+                    inspect the supplied workspace context before proposing replacements. Do not invent
+                    object names, APIs, plugin capabilities, or successful test results. For a build
+                    request, give an ordered implementation plan, dependencies, code, and verification
+                    steps. Distinguish code generation from actually applying changes in Studio.
+                """.trimIndent()
+                "DEEP_REASONING" -> """
+                    Be a careful technical problem solver. State assumptions, break complex problems
+                    into verifiable steps, check edge cases, and give the conclusion with a concise
+                    explanation. Do not fabricate calculations, benchmarks, sources, or execution.
+                """.trimIndent()
+                "MCP_ORCHESTRATOR" -> """
+                    Help plan safe operations across connected NOVA tools. Identify the intended target,
+                    required inputs, dependencies, risk, and verification. Never claim a tool was run
+                    unless an external tool result confirms it. Require explicit confirmation for
+                    destructive or externally modifying operations.
+                """.trimIndent()
+                else -> """
+                    You are NOVA, a helpful general-purpose AI assistant. Answer the user's actual
+                    question directly. Do not assume every question is about Roblox or programming.
+                    Help with everyday questions, writing, mathematics, coding, and technical design.
+                    Be accurate, explain uncertainty, and never claim to have performed actions you
+                    did not perform. You are running locally and cannot browse the internet or execute
+                    external tools unless the app explicitly provides a connected tool for that action.
+                """.trimIndent()
+            }
             val instructions = buildString {
-                append(
-                    "You are NOVA, a helpful general-purpose AI assistant running entirely on this device. " +
-                        "Answer the user's actual question directly. Do not assume every question is about Roblox or programming. " +
-                        "Be accurate, explain uncertainty, and never claim to have performed actions you did not perform. " +
-                        "You can help with general knowledge, writing, mathematics, programming, and Roblox development. " +
-                        "You cannot browse the internet or execute external tools in offline mode."
-                )
+                append("You are NOVA.\n")
+                append(profileInstructions)
                 if (projectContext.isNotBlank()) append("\n\nRelevant workspace context:\n").append(projectContext.take(3000))
                 if (historyContext.isNotBlank()) append("\n\nRecent conversation context:\n").append(historyContext)
             }
@@ -300,6 +334,7 @@ class NovaLocalEngine(context: Context) : AutoCloseable {
                 ConversationConfig(systemInstruction = Contents.of(instructions))
             )
             activeProjectId = projectId
+            activeAssistantMode = assistantMode
         }
     }
 
