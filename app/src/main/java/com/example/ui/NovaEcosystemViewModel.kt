@@ -1,5 +1,7 @@
 package com.example.ui
 
+import android.content.Context
+import android.net.Uri
 import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -24,6 +26,7 @@ import com.example.data.remote.NovaPullResult
 import com.example.data.remote.NovaSecurityGuard
 import com.example.data.remote.RobloxAccountLink
 import com.example.data.remote.RobloxConnectionStore
+import com.example.data.remote.RobloxOAuthClient
 import com.example.data.routing.ExecutionChannel
 import com.example.data.routing.NovaExecutionRouter
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -81,6 +84,7 @@ class NovaEcosystemViewModel(
     val currentUserId: String,
     val isStandaloneMode: Boolean = workspaceRepo == null,
     private val robloxStore: RobloxConnectionStore? = null,
+    private val robloxOAuthClient: RobloxOAuthClient? = null,
 ) : ViewModel() {
 
     private val _selectedProjectId = MutableStateFlow<String?>(null)
@@ -638,54 +642,59 @@ class NovaEcosystemViewModel(
         }
     }
 
-    fun connectRobloxAccount(username: String, placeId: String) {
-        val project = activeProject()
+    fun startRobloxOAuth(context: Context) {
+        val client = robloxOAuthClient
+        if (client == null) {
+            _bannerFeedback.value = "Roblox sign-in is unavailable in this app build."
+            return
+        }
+        runCatching {
+            context.startActivity(client.authorizationIntent())
+            _isConnectingRoblox.value = true
+        }.onFailure { error ->
+            _isConnectingRoblox.value = false
+            _bannerFeedback.value = NovaSecurityGuard.sanitizeExceptionMessage(
+                error,
+                "Could not open Roblox sign-in.",
+            )
+        }
+    }
+
+    fun completeRobloxOAuth(callback: Uri) {
+        val client = robloxOAuthClient ?: return
         viewModelScope.launch {
             _isConnectingRoblox.value = true
-            val res = backendRepo.verifyRobloxAccountAndPlace(username, placeId)
-            res.onSuccess { link ->
-                robloxStore?.save(currentUserId, link)
-                _robloxLink.value = link
-                _isConnectingRoblox.value = false
-                if (project != null) {
-                    recordAudit(
-                        projectId = project.id,
-                        channel = AuditChannel.NOVA_CONNECT,
-                        action = "connect_roblox_account",
-                        target = "@${link.username} (${link.robloxUserId})",
-                        status = AuditStatus.SUCCESS,
-                        detail = if (link.placeId.isNotBlank()) {
-                            "Verified Roblox account and Place #${link.placeId} (${link.universeName.ifBlank { "Experience" }})."
-                        } else {
-                            "Verified Roblox account @${link.username}."
-                        },
+            runCatching { client.completeCallback(callback) }
+                .onSuccess { result ->
+                    val link = result.account
+                    robloxStore?.save(currentUserId, link)
+                    _robloxLink.value = link
+                    _isConnectingRoblox.value = false
+                    val project = activeProject()
+                    if (project != null) {
+                        recordAudit(
+                            projectId = project.id,
+                            channel = AuditChannel.NOVA_CONNECT,
+                            action = "connect_roblox_account",
+                            target = "@${link.username} (${link.robloxUserId})",
+                            status = AuditStatus.SUCCESS,
+                            detail = "Authenticated Roblox identity through OAuth 2.0 Authorization Code + PKCE.",
+                        )
+                    }
+                    _bannerFeedback.value = "Roblox account verified: @${link.username}"
+                }
+                .onFailure { error ->
+                    _isConnectingRoblox.value = false
+                    _bannerFeedback.value = NovaSecurityGuard.sanitizeExceptionMessage(
+                        error,
+                        "Roblox sign-in failed. Please try again.",
                     )
                 }
-                _bannerFeedback.value = if (link.universeName.isNotBlank()) {
-                    "Connected Roblox @${link.username} • ${link.universeName}"
-                } else {
-                    "Connected Roblox @${link.username} (ID ${link.robloxUserId})"
-                }
-                syncWorkspaceToBackend()
-            }.onFailure { err ->
-                _isConnectingRoblox.value = false
-                val msg = NovaSecurityGuard.sanitizeExceptionMessage(err, "Failed to verify Roblox account.")
-                if (project != null) {
-                    recordAudit(
-                        projectId = project.id,
-                        channel = AuditChannel.NOVA_CONNECT,
-                        action = "connect_roblox_account",
-                        target = username.trim(),
-                        status = AuditStatus.ERROR,
-                        detail = msg,
-                    )
-                }
-                _bannerFeedback.value = msg
-            }
         }
     }
 
     fun disconnectRobloxAccount() {
+        robloxOAuthClient?.clearTokens()
         val project = activeProject()
         robloxStore?.clear(currentUserId)
         _robloxLink.value = RobloxAccountLink()
