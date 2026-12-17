@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -18,37 +19,23 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LinkOff
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.HelpOutline
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,13 +46,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.Dp
-import com.example.ui.components.NovaSparkleEmblem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -84,7 +65,6 @@ import com.example.data.remote.RobloxAccountLink
 import com.example.data.templates.NovaEcosystemAssets
 import com.example.ui.BackendState
 import com.example.ui.UiState
-import kotlinx.coroutines.delay
 import com.example.ui.components.DestructiveConfirmationDialog
 import com.example.ui.components.NovaCodeViewer
 import com.example.ui.components.NovaStatusBadge
@@ -98,6 +78,7 @@ import com.example.ui.theme.NovaRoseError
 import com.example.ui.theme.NovaSurface
 import com.example.ui.theme.NovaSurfaceElevated
 import com.example.ui.theme.NovaVioletBright
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -137,7 +118,6 @@ fun StudioConnectScreen(
         )
     }
     var showDeleteConfirm by remember { mutableStateOf(false) }
-    var showRobloxOAuthDialog by remember { mutableStateOf(false) }
 
     if (showDeleteConfirm) {
         DestructiveConfirmationDialog(
@@ -153,21 +133,9 @@ fun StudioConnectScreen(
     }
 
     var robloxUsernameInput by remember(robloxLink.username) {
-        mutableStateOf(if (robloxLink.username.isNotBlank()) robloxLink.username else "ZitroLee")
+        mutableStateOf(robloxLink.username)
     }
     var robloxPlaceIdInput by remember(robloxLink.placeId) { mutableStateOf(robloxLink.placeId) }
-    var filterAccountText by remember { mutableStateOf("") }
-    var isAccordionExpanded by remember { mutableStateOf(true) }
-
-    val baseAccounts = remember { listOf("ZitroLee", "Builderman", "NovaCreator") }
-    val displayedAccounts = remember(filterAccountText, robloxUsernameInput) {
-        val list = if (robloxUsernameInput.isNotBlank() && robloxUsernameInput !in baseAccounts) {
-            listOf(robloxUsernameInput) + baseAccounts
-        } else {
-            baseAccounts
-        }
-        if (filterAccountText.isBlank()) list else list.filter { it.contains(filterAccountText, ignoreCase = true) }
-    }
 
     LaunchedEffect(backendState.autoReconnect, activeProject?.backendUrl) {
         if (backendState.autoReconnect) {
@@ -190,55 +158,18 @@ fun StudioConnectScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // 1. Roblox OAuth Authorization Header (Exact match to screenshot)
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AppConnectorBadge(
-                    appName = "NOVA AI",
-                    subLabel = "By NOVA Studios",
-                    sizeDp = 64.dp,
-                )
-                LockConnectorLine()
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    RobloxAvatarBadge(
-                        username = robloxUsernameInput.ifBlank { "ZitroLee" },
-                        sizeDp = 64.dp,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = robloxUsernameInput.ifBlank { "ZitroLee" },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = if (robloxLink.isConnected) "Connected" else "Roblox Creator",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (robloxLink.isConnected) NovaEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-
-        // 2. Roblox OAuth Accounts & Permissions Card (Exact match to user's screenshot)
+        // 1. Roblox Experience & Studio Plugin Bridge (Clean native card)
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = NovaSurface),
                 border = BorderStroke(1.dp, if (robloxLink.isConnected) NovaEmerald.copy(alpha = 0.5f) else NovaOutline),
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().testTag("roblox_oauth_card"),
+                modifier = Modifier.fillMaxWidth().testTag("roblox_bridge_card"),
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    // Header with Number 1 and Accordion Toggle
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -250,383 +181,36 @@ fun StudioConnectScreen(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(24.dp),
+                                color = if (robloxLink.isConnected) NovaEmerald else NovaVioletBright,
+                                modifier = Modifier.size(36.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = "1",
-                                        color = NovaObsidian,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                            }
-                            Text(
-                                text = "Your Accounts",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                        IconButton(
-                            onClick = { isAccordionExpanded = !isAccordionExpanded },
-                            modifier = Modifier.testTag("toggle_accounts_accordion_button"),
-                        ) {
-                            Icon(
-                                imageVector = if (isAccordionExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = if (isAccordionExpanded) "Collapse" else "Expand",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
-
-                    if (isAccordionExpanded) {
-                        // Permissions Table
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "Permission",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(1.1f),
-                                )
-                                Text(
-                                    text = "Description",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(2f),
-                                )
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.End,
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(
-                                        text = "Risk Level",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Spacer(Modifier.width(4.dp))
                                     Icon(
-                                        imageVector = Icons.Rounded.HelpOutline,
-                                        contentDescription = "Help",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(15.dp),
+                                        imageVector = Icons.Rounded.Link,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
                             }
-
-                            HorizontalDivider(color = NovaOutline.copy(alpha = 0.4f))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
+                            Column {
                                 Text(
-                                    text = "Read Assets",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1.1f),
-                                )
-                                Text(
-                                    text = "Get information about your account assets",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(2f),
-                                )
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.End,
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0xFF22C55E))
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = "Low",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color(0xFF22C55E),
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "Studio Control",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1.1f),
-                                )
-                                Text(
-                                    text = "Automated DataModel script & instance operations",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(2f),
-                                )
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.End,
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0xFF22C55E))
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = "Low",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color(0xFF22C55E),
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(color = NovaOutline.copy(alpha = 0.4f))
-
-                        // Accounts Selection Section
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Public,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Text(
-                                    text = "Accounts",
+                                    text = "Roblox Studio Connection",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
-                            }
-                            Text(
-                                text = "Select which accounts you want to grant the above permissions to:",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-
-                            // Search Filter Box
-                            OutlinedTextField(
-                                value = filterAccountText,
-                                onValueChange = { filterAccountText = it },
-                                placeholder = { Text("Filter by account name") },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Search,
-                                        contentDescription = "Search",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("filter_account_input"),
-                                singleLine = true,
-                                shape = RoundedCornerShape(10.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = NovaObsidian,
-                                    unfocusedContainerColor = NovaObsidian,
-                                    focusedBorderColor = NovaCyanAccent,
-                                    unfocusedBorderColor = NovaOutline,
-                                ),
-                            )
-
-                            Text(
-                                text = "Accounts",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-
-                            // Accounts List
-                            displayedAccounts.forEach { accountName ->
-                                val isSelected = robloxLink.isConnected && robloxLink.username.equals(accountName, ignoreCase = true)
-                                Surface(
-                                    color = NovaObsidian,
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, if (isSelected) NovaEmerald.copy(alpha = 0.7f) else NovaOutline.copy(alpha = 0.5f)),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        ) {
-                                            RobloxAvatarBadge(username = accountName, sizeDp = 38.dp)
-                                            Column {
-                                                Text(
-                                                    text = accountName,
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                )
-                                                if (isSelected && robloxLink.placeId.isNotBlank()) {
-                                                    Text(
-                                                        text = "Place #${robloxLink.placeId}",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = NovaEmerald,
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        // The Select Button (matches user's red box in screenshot)
-                                        Surface(
-                                            onClick = {
-                                                if (isSelected) {
-                                                    onDisconnectRoblox()
-                                                } else {
-                                                    robloxUsernameInput = accountName
-                                                    onConnectRoblox(accountName, robloxPlaceIdInput)
-                                                }
-                                            },
-                                            color = if (isSelected) NovaEmerald else Color.White,
-                                            contentColor = if (isSelected) Color.White else Color(0xFF141418),
-                                            shape = RoundedCornerShape(8.dp),
-                                            border = BorderStroke(1.5.dp, if (isSelected) NovaEmerald else Color(0xFFD4D4E0)),
-                                            modifier = Modifier
-                                                .height(38.dp)
-                                                .widthIn(min = 96.dp)
-                                                .testTag("roblox_select_${accountName}"),
-                                        ) {
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier.padding(horizontal = 16.dp),
-                                            ) {
-                                                if (isSelected) {
-                                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                        Spacer(Modifier.width(4.dp))
-                                                        Text("Selected", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
-                                                    }
-                                                } else {
-                                                    Text("Select", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Footer (0 Selected / 1 Selected, Rows per page: 5, < 1 >)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                val selectedCount = if (robloxLink.isConnected) 1 else 0
                                 Text(
-                                    text = "$selectedCount Selected",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    text = if (robloxLink.isConnected) "Connected as @${robloxLink.username}" else "Not Linked",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (robloxLink.isConnected) NovaEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                ) {
-                                    Surface(
-                                        color = NovaObsidian,
-                                        shape = RoundedCornerShape(6.dp),
-                                        border = BorderStroke(1.dp, NovaOutline.copy(alpha = 0.5f)),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                text = "Rows per page:  5 ▾",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                    }
-
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ChevronLeft,
-                                            contentDescription = "Previous page",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Text(
-                                            text = "1",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        Icon(
-                                            imageVector = Icons.Rounded.ChevronRight,
-                                            contentDescription = "Next page",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
                             }
                         }
                     }
-                }
-            }
-        }
 
-        // 3. Experience Place ID & Studio Plugin Pairing Card
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = NovaSurface),
-                border = BorderStroke(1.dp, NovaOutline),
-                shape = RoundedCornerShape(14.dp),
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
                     Text(
-                        text = "Roblox Experience & Studio Plugin Bridge",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = "Link your Experience Place ID to direct script mutations to your active Roblox Studio session.",
+                        text = "Link your Roblox Creator account and Place ID to direct script mutations and telemetry to your active Roblox Studio session.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1107,155 +691,6 @@ fun StudioConnectScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-fun RobloxAvatarBadge(
-    username: String,
-    modifier: Modifier = Modifier,
-    sizeDp: Dp = 64.dp,
-) {
-    Box(
-        modifier = modifier
-            .size(sizeDp)
-            .clip(CircleShape)
-            .background(Color(0xFF222228)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize().padding(sizeDp * 0.10f)) {
-            val w = size.width
-            val h = size.height
-
-            // Hair top/body (dark brown)
-            drawRoundRect(
-                color = Color(0xFF2C1911),
-                topLeft = Offset(w * 0.12f, h * 0.05f),
-                size = Size(w * 0.76f, h * 0.52f),
-                cornerRadius = CornerRadius(w * 0.20f, w * 0.20f),
-            )
-            // Blocky head face (peach skin)
-            drawRoundRect(
-                color = Color(0xFFFFD5AC),
-                topLeft = Offset(w * 0.18f, h * 0.25f),
-                size = Size(w * 0.64f, h * 0.62f),
-                cornerRadius = CornerRadius(w * 0.12f, w * 0.12f),
-            )
-            // Hair bangs overlap
-            drawRoundRect(
-                color = Color(0xFF2C1911),
-                topLeft = Offset(w * 0.14f, h * 0.12f),
-                size = Size(w * 0.72f, h * 0.26f),
-                cornerRadius = CornerRadius(w * 0.12f, w * 0.12f),
-            )
-            // Left eye
-            drawOval(
-                color = Color(0xFF1A1A1A),
-                topLeft = Offset(w * 0.30f, h * 0.44f),
-                size = Size(w * 0.09f, h * 0.13f),
-            )
-            // Right eye
-            drawOval(
-                color = Color(0xFF1A1A1A),
-                topLeft = Offset(w * 0.61f, h * 0.44f),
-                size = Size(w * 0.09f, h * 0.13f),
-            )
-            // Classic friendly Roblox smile
-            drawArc(
-                color = Color(0xFF1A1A1A),
-                startAngle = 15f,
-                sweepAngle = 150f,
-                useCenter = false,
-                topLeft = Offset(w * 0.36f, h * 0.58f),
-                size = Size(w * 0.28f, h * 0.18f),
-                style = androidx.compose.ui.graphics.drawscope.Stroke(
-                    width = w * 0.05f,
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                ),
-            )
-        }
-    }
-}
-
-@Composable
-fun AppConnectorBadge(
-    appName: String = "NOVA AI",
-    subLabel: String = "By NOVA Studios",
-    modifier: Modifier = Modifier,
-    sizeDp: Dp = 64.dp,
-) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(sizeDp)
-                .clip(CircleShape)
-                .background(Brush.radialGradient(listOf(Color(0xFF3B1E63), Color(0xFF180F2A))))
-                .border(2.dp, Brush.linearGradient(listOf(NovaVioletBright, NovaCyanAccent)), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            NovaSparkleEmblem(sizeDp = (sizeDp.value * 0.52f).toInt())
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = appName,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Text(
-            text = subLabel,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Medium,
-            color = NovaCyanAccent,
-        )
-    }
-}
-
-@Composable
-fun LockConnectorLine(modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier.padding(horizontal = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .width(36.dp)
-                .height(2.dp)
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(Color.Transparent, Color(0xFFB0B0C4), Color.White)
-                    )
-                )
-        )
-        Surface(
-            color = Color(0xFF1E1E26),
-            shape = CircleShape,
-            border = BorderStroke(1.5.dp, Color(0xFFD6D6E8)),
-            modifier = Modifier.size(36.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.Lock,
-                    contentDescription = "Secured link",
-                    tint = Color(0xFFEDEDF8),
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
-        Box(
-            modifier = Modifier
-                .width(36.dp)
-                .height(2.dp)
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(Color.White, Color(0xFFB0B0C4), Color.Transparent)
-                    )
-                )
-        )
     }
 }
 

@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.novaai.vqxkzm"
     minSdk = 24
     targetSdk = 36
-    versionCode = 16
-    versionName = "1.1.5"
+    versionCode = 18
+    versionName = "1.1.7"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -117,6 +117,7 @@ dependencies {
   implementation(libs.firebase.appcheck.debug)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
+  implementation(libs.kotlinx.serialization.json)
   implementation(libs.logging.interceptor)
   implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)

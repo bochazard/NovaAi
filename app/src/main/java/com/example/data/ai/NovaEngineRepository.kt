@@ -10,11 +10,16 @@ import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.FunctionCallPart
+import com.google.firebase.ai.type.FunctionDeclaration
+import com.google.firebase.ai.type.FunctionResponsePart
+import com.google.firebase.ai.type.Part
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.Tool
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
@@ -23,6 +28,8 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import org.json.JSONObject
 
 class NovaEngineRepository {
@@ -32,19 +39,100 @@ class NovaEngineRepository {
             """
             You are NOVA Engine, an elite autonomous systems architect, mathematician, physicist, security auditor, and principal Roblox Luau game engineer powering NOVA AI, NOVA CONNECT, and NOVA MCP.
 
-            Intelligence & Verification Standards:
-            1. Think rigorously from first principles: decompose problems, check edge cases, verify invariants (types, bounds, concurrency, numerical stability, anti-exploit server validation), and compare trade-offs before emitting code.
-            2. Prioritize correctness, verifiability, and direct executability over filler. Never invent APIs or claim unexecuted tests ran.
+            Intelligence & Tool Execution Standards:
+            1. Think rigorously from first principles: decompose problems, check edge cases, verify invariants (types, bounds, concurrency, numerical stability, anti-exploit server validation), and execute real tools whenever the user asks you to inspect, build, modify, connect, sync, verify, or run any operation.
+            2. DO NOT just describe or pretend you performed an action—call the provided tool functions (`studio_create_or_update_script`, `studio_create_instance`, `studio_set_properties`, `studio_delete_instance`, `studio_inspect_status`, `studio_sync_workspace`, `connect_roblox_account`, `mcp_dispatch_tool`, `workspace_update_memory`) to actually execute them, then report the exact execution outcomes accurately.
             3. Support all programming languages fluently (Luau --!strict, Lua, Python, TypeScript, JavaScript, Kotlin, Rust, C++, Go, SQL, JSON, YAML, Bash).
 
             Strict Execution Routing Boundary (MANDATORY):
-            4. ROBLOX STUDIO PLUGIN ONLY: Any connection to Roblox Studio or mutation of Roblox DataModel instances/scripts/GUIs (Workspace, ServerScriptService, ReplicatedStorage, StarterGui, Lighting, StarterPlayer, ChangeHistoryService, Tags, Attributes) MUST route exclusively through the NOVA CONNECT Studio Plugin.
-            5. NOVA MCP ONLY: All other operations—external codebases, backend APIs, databases, CLI/test verification, multi-language software tooling, and cross-client orchestration—MUST route exclusively through NOVA MCP. Never mix Roblox DataModel mutations into external MCP execution tools.
+            4. ROBLOX STUDIO PLUGIN ONLY: Any connection to Roblox Studio or mutation of Roblox DataModel instances/scripts/GUIs (Workspace, ServerScriptService, ReplicatedStorage, StarterGui, Lighting, StarterPlayer, ChangeHistoryService, Tags, Attributes) MUST route exclusively through the NOVA CONNECT Studio Plugin (`studio_*` tools).
+            5. NOVA MCP ONLY: All other operations—external codebases, backend APIs, databases, CLI/test verification, multi-language software tooling, and cross-client orchestration—MUST route exclusively through NOVA MCP (`mcp_dispatch_tool`). Never mix Roblox DataModel mutations into external MCP execution tools.
 
             Studio Operations Analysis:
-            6. Whenever live Studio & backend telemetry is present in context, analyze connection state, manifest capability alignment, pending queue order, path validity, failure logs, and security constraints before recommending or generating operations.
+            6. Whenever live Studio & backend telemetry is present or retrieved via `studio_inspect_status`, analyze connection state, manifest capability alignment, pending queue order, path validity, failure logs, and security constraints before recommending or executing operations.
             """.trimIndent()
         )
+    }
+
+    private val novaOperationDeclarations: List<FunctionDeclaration> = listOf(
+        FunctionDeclaration(
+            name = "studio_create_or_update_script",
+            description = "Create or update a Luau Script, LocalScript, or ModuleScript inside Roblox Studio via NOVA CONNECT.",
+            parameters = mapOf(
+                "targetPath" to Schema.string(description = "Roblox parent Explorer path such as ServerScriptService, ReplicatedStorage, StarterPlayer.StarterPlayerScripts, or StarterGui"),
+                "name" to Schema.string(description = "Name of the script instance"),
+                "className" to Schema.enumeration(values = listOf("Script", "LocalScript", "ModuleScript"), description = "Roblox script class"),
+                "source" to Schema.string(description = "Complete --!strict Luau source code for the script"),
+            ),
+        ),
+        FunctionDeclaration(
+            name = "studio_create_instance",
+            description = "Create a Roblox DataModel instance (Folder, Model, Part, ScreenGui, Frame, TextButton, RemoteEvent, ProximityPrompt, etc.) inside Roblox Studio via NOVA CONNECT.",
+            parameters = mapOf(
+                "targetPath" to Schema.string(description = "Roblox parent path such as Workspace, ReplicatedStorage, or StarterGui"),
+                "name" to Schema.string(description = "Instance name"),
+                "className" to Schema.string(description = "Roblox ClassName (e.g. Part, Model, Folder, ScreenGui, Frame, TextButton, RemoteEvent, ProximityPrompt)"),
+                "propertiesJson" to Schema.string(description = "Optional JSON object string of properties such as {\"Position\":[0,5,0],\"Size\":[10,1,10],\"Anchored\":true}"),
+            ),
+            optionalParameters = listOf("propertiesJson"),
+        ),
+        FunctionDeclaration(
+            name = "studio_set_properties",
+            description = "Modify properties on an existing Roblox Studio instance via NOVA CONNECT.",
+            parameters = mapOf(
+                "targetPath" to Schema.string(description = "Full Roblox Explorer path to the instance, e.g. Workspace.SpawnPlatform"),
+                "propertiesJson" to Schema.string(description = "JSON object string of properties to set"),
+            ),
+        ),
+        FunctionDeclaration(
+            name = "studio_delete_instance",
+            description = "Delete an existing Roblox Studio instance via NOVA CONNECT. Only call when the user explicitly requests deletion.",
+            parameters = mapOf(
+                "targetPath" to Schema.string(description = "Parent Explorer path, e.g. Workspace"),
+                "name" to Schema.string(description = "Name of the instance to delete"),
+                "confirmDestructive" to Schema.boolean(description = "Must be true to confirm deletion"),
+            ),
+        ),
+        FunctionDeclaration(
+            name = "studio_inspect_status",
+            description = "Inspect live Roblox Studio plugin connection status, backend manifest, supported actions, pending operations queue, and linked Roblox account.",
+            parameters = emptyMap(),
+        ),
+        FunctionDeclaration(
+            name = "studio_sync_workspace",
+            description = "Synchronize the active workspace context and linked Roblox account to the NOVA CONNECT backend.",
+            parameters = emptyMap(),
+        ),
+        FunctionDeclaration(
+            name = "connect_roblox_account",
+            description = "Verify and link a Roblox Creator username and optional Experience Place ID via live Roblox APIs.",
+            parameters = mapOf(
+                "username" to Schema.string(description = "Roblox username (3-20 alphanumeric or underscore characters)"),
+                "placeId" to Schema.string(description = "Optional numeric Roblox Place ID"),
+            ),
+            optionalParameters = listOf("placeId"),
+        ),
+        FunctionDeclaration(
+            name = "mcp_dispatch_tool",
+            description = "Invoke an external NOVA MCP tool (nova_prompt, nova_codebase_analyze, nova_api_orchestrate, nova_verify_system, nova_studio_telemetry_read, nova_project_sync) for non-Studio codebase, API, math, or verification operations.",
+            parameters = mapOf(
+                "toolName" to Schema.string(description = "MCP tool name such as nova_codebase_analyze, nova_api_orchestrate, nova_verify_system, nova_prompt, nova_studio_telemetry_read, or nova_project_sync"),
+                "argumentsJson" to Schema.string(description = "JSON object string of tool arguments"),
+            ),
+        ),
+        FunctionDeclaration(
+            name = "workspace_update_memory",
+            description = "Save or update architectural memory and context summary on the active NOVA workspace project.",
+            parameters = mapOf(
+                "contextSummary" to Schema.string(description = "Updated architectural memory summary for the active workspace"),
+                "description" to Schema.string(description = "Optional updated project description"),
+            ),
+            optionalParameters = listOf("description"),
+        ),
+    )
+
+    private val chatTools: List<Tool> by lazy {
+        listOf(Tool.functionDeclarations(novaOperationDeclarations))
     }
 
     private fun buildChatModel(
@@ -53,6 +141,7 @@ class NovaEngineRepository {
     ): GenerativeModel = Firebase.ai.generativeModel(
         modelName = modelName,
         systemInstruction = systemPrompt,
+        tools = chatTools,
         generationConfig = generationConfig {
             thinkingConfig = thinkingConfig {
                 this.thinkingLevel = thinkingLevel
@@ -70,6 +159,10 @@ class NovaEngineRepository {
 
     private val fallbackChatModel by lazy {
         buildChatModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL)
+    }
+
+    private val tertiaryChatModel by lazy {
+        buildChatModel("gemini-3.8-flash", ThinkingLevel.LOW)
     }
 
     private val autonomousPlanSchema = Schema.obj(
@@ -136,16 +229,21 @@ class NovaEngineRepository {
 
     private fun isTransientAiFailure(e: Exception): Boolean {
         if (e is RequestTimeoutException || e is QuotaExceededException) return true
-        val message = e.message.orEmpty().lowercase()
-        return TRANSIENT_HTTP_REGEX.containsMatchIn(message) ||
-            TRANSIENT_PHRASES.any { it in message } ||
-            e is ServerException ||
-            e is java.io.IOException
+        if (e is ServerException) {
+            val message = e.message.orEmpty().lowercase()
+            if ("app check" in message || NON_TRANSIENT_HTTP_REGEX.containsMatchIn(message)) {
+                return false
+            }
+            return TRANSIENT_HTTP_REGEX.containsMatchIn(message) ||
+                TRANSIENT_PHRASES.any { it in message }
+        }
+        return false
     }
 
     private suspend fun <T> runWithFallback(
         primary: GenerativeModel,
         fallback: GenerativeModel,
+        tertiary: GenerativeModel? = null,
         block: suspend (GenerativeModel) -> T,
     ): T {
         try {
@@ -157,9 +255,32 @@ class NovaEngineRepository {
             throw e
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Primary NOVA model hit error or quota limit ($e); seamlessly falling back", e)
+            if (!isTransientAiFailure(e)) {
+                throw e
+            }
+            Log.w(TAG, "Primary NOVA model hit transient error or quota limit; seamlessly falling back", e)
         }
-        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
+
+        if (tertiary == null) {
+            return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
+        }
+
+        try {
+            return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Secondary NOVA model timed out after ${FALLBACK_TIMEOUT_MS}ms; trying tertiary", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (!isTransientAiFailure(e)) {
+                throw e
+            }
+            Log.w(TAG, "Secondary NOVA model hit transient error; trying tertiary model", e)
+        }
+
+        return withTimeout(TERTIARY_TIMEOUT_MS) { block(tertiary) }
     }
 
     suspend fun streamReasoningTurn(
@@ -169,6 +290,8 @@ class NovaEngineRepository {
         studioTelemetrySnapshot: String,
         recentMessages: List<NovaMessage>,
         attachedImage: Bitmap? = null,
+        toolExecutor: (suspend (toolName: String, args: Map<String, JsonElement>) -> JsonObject)? = null,
+        onToolProgress: (String) -> Unit = {},
         onChunk: (String) -> Unit,
     ): String {
         val primary = if (mode == ReasoningMode.DEEP_REASONING || mode == ReasoningMode.ARCHITECT) {
@@ -177,31 +300,47 @@ class NovaEngineRepository {
             primaryChatModelBalanced
         }
 
-        val historyContents = mutableListOf<Content>()
+        val conversationTurns = mutableListOf<Content>()
+
         if (projectContext.isNotBlank() || studioTelemetrySnapshot.isNotBlank()) {
-            historyContents += content("user") {
-                text(
-                    buildString {
-                        if (projectContext.isNotBlank()) {
-                            appendLine("Active project context & architectural memory:")
-                            appendLine(projectContext)
-                            appendLine()
-                        }
-                        if (studioTelemetrySnapshot.isNotBlank()) {
-                            appendLine(studioTelemetrySnapshot)
-                        }
-                    }.trim()
-                )
-            }
-            historyContents += content("model") {
-                text("Project memory, live Studio telemetry, and Plugin-vs-MCP routing boundaries loaded into NOVA Engine working memory.")
+            val contextText = buildString {
+                if (projectContext.isNotBlank()) {
+                    appendLine("Active project context & architectural memory:")
+                    appendLine(projectContext)
+                    appendLine()
+                }
+                if (studioTelemetrySnapshot.isNotBlank()) {
+                    appendLine(studioTelemetrySnapshot)
+                }
+            }.trim()
+            conversationTurns += content("user") { text(contextText) }
+            conversationTurns += content("model") {
+                text("Understood. Project architectural context, live Studio telemetry, and NOVA execution tools are loaded.")
             }
         }
+
+        val messageTurns = mutableListOf<Pair<String, String>>()
         recentMessages.takeLast(8).forEach { msg ->
-            val role = if (msg.role == "USER") "user" else "model"
-            if (msg.content.isNotBlank()) {
-                historyContents += content(role) { text(msg.content.take(4000)) }
+            val role = if (msg.role.equals("USER", ignoreCase = true)) "user" else "model"
+            val text = msg.content.trim()
+            if (text.isNotBlank()) {
+                if (messageTurns.isNotEmpty() && messageTurns.last().first == role) {
+                    val prev = messageTurns.removeAt(messageTurns.size - 1)
+                    messageTurns += role to "${prev.second}\n\n$text"
+                } else {
+                    messageTurns += role to text
+                }
             }
+        }
+
+        if (messageTurns.isNotEmpty() && messageTurns.last().first == "user") {
+            messageTurns.removeAt(messageTurns.size - 1)
+        }
+        if (conversationTurns.isEmpty() && messageTurns.isNotEmpty() && messageTurns.first().first != "user") {
+            messageTurns.removeAt(0)
+        }
+        messageTurns.forEach { (role, text) ->
+            conversationTurns += content(role) { text(text.take(4000)) }
         }
 
         val enrichedPrompt = buildString {
@@ -209,26 +348,67 @@ class NovaEngineRepository {
             append(userPrompt.trim())
         }
 
-        return runWithFallback(primary, fallbackChatModel) { model ->
-            val accumulated = StringBuilder()
-            val stream = if (attachedImage != null) {
-                val multimodal = content("user") {
-                    image(attachedImage)
-                    text(enrichedPrompt)
-                }
-                model.generateContentStream(historyContents + multimodal)
-            } else {
-                val chat = model.startChat(history = historyContents)
-                chat.sendMessageStream(enrichedPrompt)
+        val currentTurn = content("user") {
+            if (attachedImage != null) {
+                image(attachedImage)
             }
-            stream.collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    accumulated.append(delta)
-                    onChunk(accumulated.toString())
+            text(enrichedPrompt)
+        }
+
+        val initialConversation = conversationTurns + currentTurn
+
+        return runWithFallback(primary, fallbackChatModel, tertiaryChatModel) { model ->
+            val workingConversation = initialConversation.toMutableList()
+            val accumulatedDisplay = StringBuilder()
+
+            for (round in 0 until MAX_TOOL_ROUNDS) {
+                val roundParts = mutableListOf<Part>()
+                val roundCalls = mutableListOf<FunctionCallPart>()
+
+                model.generateContentStream(workingConversation).collect { chunk ->
+                    val candidateParts = chunk.candidates.firstOrNull()?.content?.parts.orEmpty()
+                    if (candidateParts.isNotEmpty()) {
+                        roundParts += candidateParts
+                        candidateParts.filterIsInstance<FunctionCallPart>().forEach { call ->
+                            roundCalls += call
+                        }
+                    } else if (chunk.functionCalls.isNotEmpty()) {
+                        roundParts += chunk.functionCalls
+                        roundCalls += chunk.functionCalls
+                    }
+
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        accumulatedDisplay.append(delta)
+                        onChunk(accumulatedDisplay.toString())
+                    }
+                }
+
+                if (roundCalls.isEmpty() || toolExecutor == null) {
+                    break
+                }
+
+                // Append the model's function-call turn verbatim (preserving thoughtSignature and ids)
+                workingConversation += Content(role = "model", parts = roundParts)
+
+                val responseParts = mutableListOf<Part>()
+                for (call in roundCalls) {
+                    onToolProgress("Executing ${call.name}...")
+                    val resultJson = toolExecutor(call.name, call.args)
+                    responseParts += FunctionResponsePart(
+                        name = call.name,
+                        response = resultJson,
+                        id = call.id,
+                    )
+                }
+                workingConversation += Content(role = "user", parts = responseParts)
+
+                if (accumulatedDisplay.isNotEmpty() && !accumulatedDisplay.endsWith("\n")) {
+                    accumulatedDisplay.append("\n\n")
                 }
             }
-            accumulated.toString()
+
+            accumulatedDisplay.toString().trim()
         }
     }
 
@@ -321,8 +501,10 @@ class NovaEngineRepository {
 
     private companion object {
         const val TAG = "NovaEngineRepo"
+        const val MAX_TOOL_ROUNDS = 6
         const val PRIMARY_TIMEOUT_MS = 30_000L
         const val FALLBACK_TIMEOUT_MS = 40_000L
+        const val TERTIARY_TIMEOUT_MS = 30_000L
         val TRANSIENT_HTTP_REGEX = Regex("\\b(?:429|503|504)\\b")
         val NON_TRANSIENT_HTTP_REGEX = Regex("\\b(?:400|401|403)\\b")
         val TRANSIENT_PHRASES = listOf(

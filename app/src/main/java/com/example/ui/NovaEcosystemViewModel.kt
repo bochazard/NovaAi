@@ -41,6 +41,14 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import java.util.UUID
 
 sealed interface UiState<out T> {
@@ -339,46 +347,42 @@ class NovaEcosystemViewModel(
             )
 
             try {
-                val telemetrySnapshot = buildLiveTelemetrySnapshot()
-                val reply: String = if (aiRepo != null) {
-                    aiRepo.streamReasoningTurn(
-                        userPrompt = trimmed,
-                        mode = mode,
-                        projectContext = project.contextSummary,
-                        studioTelemetrySnapshot = telemetrySnapshot,
-                        recentMessages = recentHistory,
-                        attachedImage = attachedImage,
-                        onChunk = { partial ->
-                            _engineStreamState.value = EngineStreamState.Streaming(partial)
-                        }
-                    )
-                } else {
-                    val modeName = mode.label
-                    val promptLower = trimmed.lowercase()
-                    when {
-                        promptLower.contains("roblox") || promptLower.contains("studio") || promptLower.contains("script") || promptLower.contains("island") || promptLower.contains("spawn") ->
-                            """
-                            -- NOVA Engine Expert Luau Synthesis (${mode.label})
-                            local ReplicatedStorage = game:GetService("ReplicatedStorage")
-                            local Workspace = game:GetService("Workspace")
-                            
-                            print("NOVA Engine active: $trimmed")
-                            
-                            -- Initializing Guardian & System Controller
-                            local systemFolder = Workspace:FindFirstChild("NovaSystems") or Instance.new("Folder", Workspace)
-                            systemFolder.Name = "NovaSystems"
-                            
-                            local controller = Instance.new("Script")
-                            controller.Name = "GuardianController"
-                            controller.Source = [[
-                                print("Guardian controller online. Monitoring player spawn invariants.")
-                            ]]
-                            controller.Parent = systemFolder
-                            """.trimIndent()
-                        else ->
-                            "NOVA AI ($modeName): Received your engineering query: \"$trimmed\". Project context '${project.name}' is fully synchronized across NOVA CONNECT and MCP. Ready to deploy scripts, instances, and architectures to Roblox Studio."
-                    }
+                if (aiRepo == null) {
+                    val msg = "NOVA Engine requires Firebase AI Logic to run reasoning and operations."
+                    _engineStreamState.value = EngineStreamState.Error(msg)
+                    recordAudit(project.id, AuditChannel.NOVA_ENGINE, "reasoning_turn", project.name, AuditStatus.ERROR, msg)
+                    return@launch
                 }
+
+                val telemetrySnapshot = buildLiveTelemetrySnapshot()
+                var latestPartial = ""
+                val reply = aiRepo.streamReasoningTurn(
+                    userPrompt = trimmed,
+                    mode = mode,
+                    projectContext = project.contextSummary,
+                    studioTelemetrySnapshot = telemetrySnapshot,
+                    recentMessages = recentHistory,
+                    attachedImage = attachedImage,
+                    toolExecutor = { toolName, args ->
+                        executeNovaChatTool(
+                            project = activeProject() ?: project,
+                            toolName = toolName,
+                            args = args,
+                        )
+                    },
+                    onToolProgress = { statusLabel ->
+                        val preview = if (latestPartial.isBlank()) {
+                            statusLabel
+                        } else {
+                            "$latestPartial\n\n$statusLabel"
+                        }
+                        _engineStreamState.value = EngineStreamState.Streaming(preview)
+                    },
+                    onChunk = { partial ->
+                        latestPartial = partial
+                        _engineStreamState.value = EngineStreamState.Streaming(partial)
+                    },
+                )
 
                 if (reply.isBlank()) {
                     _engineStreamState.value = EngineStreamState.Error("NOVA Engine returned an empty response.")
@@ -411,13 +415,415 @@ class NovaEcosystemViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "NOVA Engine failed: ${e.javaClass.simpleName}")
-                val msg = NovaSecurityGuard.sanitizeExceptionMessage(e, "NOVA Engine inference failed.")
+                Log.e(TAG, "NOVA Engine failed", e)
+                val raw = e.localizedMessage?.trim().orEmpty()
+                val msg = if (raw.contains("App Check", ignoreCase = true) || raw.contains("403")) {
+                    "Firebase App Check rejected this request (HTTP 403). Please verify App Check is provisioned for this build and relaunch NOVA AI."
+                } else {
+                    NovaSecurityGuard.sanitizeExceptionMessage(e, "NOVA Engine request failed. Please try again.")
+                }
                 _engineStreamState.value = EngineStreamState.Error(msg)
                 recordAudit(project.id, AuditChannel.NOVA_ENGINE, "reasoning_turn", project.name, AuditStatus.ERROR, msg)
             }
         }
     }
+
+    private fun argString(args: Map<String, JsonElement>, key: String, default: String = ""): String {
+        val elem = args[key] ?: return default
+        return when (elem) {
+            is JsonPrimitive -> elem.contentOrNull ?: default
+            else -> elem.toString()
+        }
+    }
+
+    private fun argBoolean(args: Map<String, JsonElement>, key: String, default: Boolean = false): Boolean {
+        val elem = args[key] ?: return default
+        return if (elem is JsonPrimitive) {
+            elem.booleanOrNull ?: elem.contentOrNull?.equals("true", ignoreCase = true) ?: default
+        } else {
+            default
+        }
+    }
+
+    private suspend fun executeNovaChatTool(
+        project: NovaProject,
+        toolName: String,
+        args: Map<String, JsonElement>,
+    ): JsonObject {
+        val backendUrl = project.backendUrl.ifBlank { DEFAULT_NOVA_BACKEND_URL }
+        return when (toolName) {
+            "studio_create_or_update_script" -> {
+                val targetPath = argString(args, "targetPath", "ServerScriptService").trim()
+                val name = argString(args, "name", "NovaScript").trim()
+                val className = argString(args, "className", "Script").trim()
+                val source = argString(args, "source")
+                val res = backendRepo.pushStudioArtifact(
+                    baseUrl = backendUrl,
+                    action = "create_or_update_script",
+                    targetPath = targetPath,
+                    name = name,
+                    className = className,
+                    sourceOrPropertiesJson = source,
+                    projectId = project.id,
+                )
+                handleStudioToolResult(project, "create_or_update_script", "$targetPath.$name", res)
+            }
+            "studio_create_instance" -> {
+                val targetPath = argString(args, "targetPath", "Workspace").trim()
+                val name = argString(args, "name", "NovaObject").trim()
+                val className = argString(args, "className", "Folder").trim()
+                val propertiesJson = argString(args, "propertiesJson", "{}").ifBlank { "{}" }
+                val res = backendRepo.pushStudioArtifact(
+                    baseUrl = backendUrl,
+                    action = "create_instance",
+                    targetPath = targetPath,
+                    name = name,
+                    className = className,
+                    sourceOrPropertiesJson = propertiesJson,
+                    projectId = project.id,
+                )
+                handleStudioToolResult(project, "create_instance", "$targetPath.$name", res)
+            }
+            "studio_set_properties" -> {
+                val targetPath = argString(args, "targetPath", "Workspace").trim()
+                val propertiesJson = argString(args, "propertiesJson", "{}").ifBlank { "{}" }
+                val instanceName = targetPath.substringAfterLast('.', targetPath).ifBlank { "Instance" }
+                val res = backendRepo.pushStudioArtifact(
+                    baseUrl = backendUrl,
+                    action = "set_properties",
+                    targetPath = targetPath,
+                    name = instanceName,
+                    className = "Instance",
+                    sourceOrPropertiesJson = propertiesJson,
+                    projectId = project.id,
+                )
+                handleStudioToolResult(project, "set_properties", targetPath, res)
+            }
+            "studio_delete_instance" -> {
+                val targetPath = argString(args, "targetPath", "Workspace").trim()
+                val name = argString(args, "name").trim()
+                val confirmed = argBoolean(args, "confirmDestructive", false)
+                if (!confirmed) {
+                    buildJsonObject {
+                        put("ok", false)
+                        put("error", "Deletion aborted: confirmDestructive must be true.")
+                    }
+                } else {
+                    val res = backendRepo.pushStudioArtifact(
+                        baseUrl = backendUrl,
+                        action = "delete_instance",
+                        targetPath = targetPath,
+                        name = name,
+                        className = "Instance",
+                        sourceOrPropertiesJson = "{}",
+                        projectId = project.id,
+                    )
+                    handleStudioToolResult(project, "delete_instance", "$targetPath.$name", res)
+                }
+            }
+            "studio_inspect_status" -> {
+                val manifestRes = backendRepo.fetchManifest(backendUrl)
+                val statusRes = backendRepo.fetchPluginStatus(backendUrl)
+                val pullRes = backendRepo.pullPendingOperations(backendUrl)
+                val updatedManifest = manifestRes.getOrNull() ?: _backendState.value.manifest
+                val updatedStatus = statusRes.getOrNull() ?: _backendState.value.status
+                val updatedPull = pullRes.getOrNull() ?: _backendState.value.pullResult
+                _backendState.update {
+                    it.copy(
+                        isRefreshing = false,
+                        manifest = updatedManifest,
+                        status = updatedStatus,
+                        pullResult = updatedPull,
+                    )
+                }
+                val link = _robloxLink.value
+                recordAudit(
+                    projectId = project.id,
+                    channel = AuditChannel.NOVA_CONNECT,
+                    action = "studio_inspect_status",
+                    target = updatedStatus?.placeName ?: project.name,
+                    status = AuditStatus.SUCCESS,
+                    detail = "AI inspected Studio status (connected=${updatedStatus?.connected ?: false}, queued=${updatedPull?.operationsCount ?: 0})",
+                )
+                buildJsonObject {
+                    put("ok", true)
+                    put("manifestEngine", updatedManifest?.engine ?: "nova-engine")
+                    put("manifestVersion", updatedManifest?.version ?: "2.1.0")
+                    put("manifestReachable", updatedManifest?.reachable ?: false)
+                    putJsonArray("supportedActions") {
+                        updatedManifest?.supportedActions.orEmpty().forEach { add(JsonPrimitive(it)) }
+                    }
+                    put("studioConnected", updatedStatus?.connected ?: false)
+                    put("studioSessionId", updatedStatus?.studioSessionId ?: "idle")
+                    put("placeName", updatedStatus?.placeName ?: "Studio Polling Idle")
+                    put("pendingOperations", updatedPull?.operationsCount ?: updatedStatus?.pendingOperations ?: 0)
+                    put("lastHeartbeat", updatedStatus?.lastHeartbeat ?: "Idle")
+                    putJsonArray("queuedOperations") {
+                        updatedPull?.operationsSummary.orEmpty().forEach { add(JsonPrimitive(it)) }
+                    }
+                    put("robloxConnected", link.isConnected)
+                    put("robloxUsername", link.username)
+                    put("robloxUserId", link.robloxUserId)
+                    put("robloxPlaceId", link.placeId)
+                    put("robloxUniverseName", link.universeName)
+                }
+            }
+            "studio_sync_workspace" -> {
+                val contextSummary = buildString {
+                    append(project.contextSummary)
+                    val link = _robloxLink.value
+                    if (link.isConnected) {
+                        append("\nRoblox Account: @${link.username} (ID ${link.robloxUserId})")
+                        if (link.placeId.isNotBlank()) {
+                            append(", Place #${link.placeId} (${link.universeName})")
+                        }
+                    }
+                }
+                val res = backendRepo.syncProjectContext(
+                    baseUrl = backendUrl,
+                    projectId = project.id,
+                    projectName = project.name,
+                    platform = project.platform,
+                    contextSummary = contextSummary,
+                )
+                res.fold(
+                    onSuccess = { dispatch ->
+                        _backendState.update { it.copy(lastDispatch = dispatch, error = null) }
+                        recordAudit(
+                            projectId = project.id,
+                            channel = AuditChannel.NOVA_CONNECT,
+                            action = "sync_context",
+                            target = project.name,
+                            status = if (dispatch.ok) AuditStatus.SUCCESS else AuditStatus.ERROR,
+                            detail = dispatch.summary,
+                        )
+                        buildJsonObject {
+                            put("ok", dispatch.ok)
+                            put("httpCode", dispatch.httpCode)
+                            put("summary", dispatch.summary)
+                            put("projectId", project.id)
+                            put("projectName", project.name)
+                        }
+                    },
+                    onFailure = { err ->
+                        val msg = NovaSecurityGuard.sanitizeExceptionMessage(err, "Workspace sync failed.")
+                        recordAudit(project.id, AuditChannel.NOVA_CONNECT, "sync_context", project.name, AuditStatus.ERROR, msg)
+                        buildJsonObject {
+                            put("ok", false)
+                            put("error", msg)
+                        }
+                    },
+                )
+            }
+            "connect_roblox_account" -> {
+                val username = argString(args, "username").trim()
+                val placeId = argString(args, "placeId").trim()
+                val res = backendRepo.verifyRobloxAccountAndPlace(username, placeId)
+                res.fold(
+                    onSuccess = { link ->
+                        robloxStore?.save(currentUserId, link)
+                        _robloxLink.value = link
+                        recordAudit(
+                            projectId = project.id,
+                            channel = AuditChannel.NOVA_CONNECT,
+                            action = "connect_roblox_account",
+                            target = "@${link.username} (${link.robloxUserId})",
+                            status = AuditStatus.SUCCESS,
+                            detail = "Verified via NOVA AI operation.",
+                        )
+                        backendRepo.syncProjectContext(
+                            baseUrl = backendUrl,
+                            projectId = project.id,
+                            projectName = project.name,
+                            platform = project.platform,
+                            contextSummary = "${project.contextSummary}\nRoblox Account: @${link.username} (ID ${link.robloxUserId})",
+                        )
+                        buildJsonObject {
+                            put("ok", true)
+                            put("username", link.username)
+                            put("displayName", link.displayName)
+                            put("robloxUserId", link.robloxUserId)
+                            put("placeId", link.placeId)
+                            put("universeId", link.universeId)
+                            put("universeName", link.universeName)
+                        }
+                    },
+                    onFailure = { err ->
+                        val msg = NovaSecurityGuard.sanitizeExceptionMessage(err, "Failed to verify Roblox account.")
+                        recordAudit(project.id, AuditChannel.NOVA_CONNECT, "connect_roblox_account", username, AuditStatus.ERROR, msg)
+                        buildJsonObject {
+                            put("ok", false)
+                            put("error", msg)
+                        }
+                    },
+                )
+            }
+            "mcp_dispatch_tool" -> {
+                val requestedTool = argString(args, "toolName", "nova_prompt").trim()
+                val argumentsJson = argString(args, "argumentsJson", "{}").ifBlank { "{}" }
+                if (requestedTool.equals("nova_studio_dispatch", ignoreCase = true)) {
+                    buildJsonObject {
+                        put("ok", false)
+                        put("error", "Routing policy violation: Roblox Studio operations must use studio_* Studio Plugin tools, not MCP.")
+                    }
+                } else {
+                    val res = backendRepo.dispatchMcpTool(
+                        baseUrl = backendUrl,
+                        toolName = requestedTool,
+                        argumentsJson = argumentsJson,
+                        projectId = project.id,
+                    )
+                    res.fold(
+                        onSuccess = { dispatch ->
+                            _mcpDispatchState.value = UiState.Success(dispatch)
+                            recordAudit(
+                                projectId = project.id,
+                                channel = AuditChannel.NOVA_MCP,
+                                action = "mcp:$requestedTool",
+                                target = backendUrl,
+                                status = if (dispatch.ok) AuditStatus.SUCCESS else AuditStatus.ERROR,
+                                detail = "HTTP ${dispatch.httpCode}: ${dispatch.summary}",
+                            )
+                            buildJsonObject {
+                                put("ok", dispatch.ok)
+                                put("httpCode", dispatch.httpCode)
+                                put("toolName", requestedTool)
+                                put("summary", dispatch.summary)
+                                put("response", dispatch.rawJson.take(4000))
+                            }
+                        },
+                        onFailure = { err ->
+                            val msg = NovaSecurityGuard.sanitizeExceptionMessage(err, "NOVA MCP dispatch failed.")
+                            _mcpDispatchState.value = UiState.Error(msg)
+                            recordAudit(project.id, AuditChannel.NOVA_MCP, "mcp:$requestedTool", backendUrl, AuditStatus.ERROR, msg)
+                            buildJsonObject {
+                                put("ok", false)
+                                put("error", msg)
+                            }
+                        },
+                    )
+                }
+            }
+            "workspace_update_memory" -> {
+                val newSummary = argString(args, "contextSummary").trim().take(4000)
+                val newDescription = argString(args, "description", project.description).trim().take(400)
+                if (newSummary.isBlank()) {
+                    buildJsonObject {
+                        put("ok", false)
+                        put("error", "contextSummary cannot be blank.")
+                    }
+                } else {
+                    val platform = runCatching { ProjectPlatform.valueOf(project.platform) }
+                        .getOrDefault(ProjectPlatform.ROBLOX_STUDIO)
+                    val validatedUrl = project.backendUrl.ifBlank { DEFAULT_NOVA_BACKEND_URL }
+                    if (workspaceRepo != null) {
+                        val res = workspaceRepo.updateProjectContext(
+                            projectId = project.id,
+                            name = project.name,
+                            platform = platform,
+                            description = newDescription,
+                            contextSummary = newSummary,
+                            backendUrl = validatedUrl,
+                        )
+                        res.fold(
+                            onSuccess = {
+                                recordAudit(
+                                    projectId = project.id,
+                                    channel = AuditChannel.SECURITY,
+                                    action = "update_project_context",
+                                    target = project.name,
+                                    status = AuditStatus.SUCCESS,
+                                    detail = "NOVA AI updated persistent workspace memory.",
+                                )
+                                buildJsonObject {
+                                    put("ok", true)
+                                    put("projectId", project.id)
+                                    put("projectName", project.name)
+                                    put("contextSummaryLength", newSummary.length)
+                                }
+                            },
+                            onFailure = { err ->
+                                val msg = NovaSecurityGuard.sanitizeExceptionMessage(err, "Failed to update workspace memory.")
+                                buildJsonObject {
+                                    put("ok", false)
+                                    put("error", msg)
+                                }
+                            },
+                        )
+                    } else {
+                        localProjects.update { list ->
+                            list.map { item ->
+                                if (item.id == project.id) {
+                                    item.copy(description = newDescription, contextSummary = newSummary)
+                                } else {
+                                    item
+                                }
+                            }
+                        }
+                        recordAudit(
+                            projectId = project.id,
+                            channel = AuditChannel.SECURITY,
+                            action = "update_project_context",
+                            target = project.name,
+                            status = AuditStatus.SUCCESS,
+                            detail = "NOVA AI updated local workspace memory.",
+                        )
+                        buildJsonObject {
+                            put("ok", true)
+                            put("projectId", project.id)
+                            put("projectName", project.name)
+                            put("contextSummaryLength", newSummary.length)
+                        }
+                    }
+                }
+            }
+            else -> buildJsonObject {
+                put("ok", false)
+                put("error", "Unknown operation '$toolName'.")
+            }
+        }
+    }
+
+    private suspend fun handleStudioToolResult(
+        project: NovaProject,
+        action: String,
+        target: String,
+        res: Result<NovaDispatchResult>,
+    ): JsonObject = res.fold(
+        onSuccess = { dispatch ->
+            _backendState.update { it.copy(lastDispatch = dispatch, error = null) }
+            recordAudit(
+                projectId = project.id,
+                channel = AuditChannel.NOVA_CONNECT,
+                action = action,
+                target = target,
+                status = if (dispatch.ok) AuditStatus.SUCCESS else AuditStatus.ERROR,
+                detail = "HTTP ${dispatch.httpCode}: ${dispatch.summary}",
+            )
+            refreshBackendTelemetry()
+            buildJsonObject {
+                put("ok", dispatch.ok)
+                put("httpCode", dispatch.httpCode)
+                put("channel", "NOVA_CONNECT_STUDIO_PLUGIN")
+                put("action", action)
+                put("target", target)
+                put("summary", dispatch.summary)
+                put("response", dispatch.rawJson.take(4000))
+            }
+        },
+        onFailure = { err ->
+            val msg = NovaSecurityGuard.sanitizeExceptionMessage(err, "Studio Plugin operation failed.")
+            _backendState.update { it.copy(error = msg) }
+            recordAudit(project.id, AuditChannel.NOVA_CONNECT, action, target, AuditStatus.ERROR, msg)
+            buildJsonObject {
+                put("ok", false)
+                put("channel", "NOVA_CONNECT_STUDIO_PLUGIN")
+                put("action", action)
+                put("target", target)
+                put("error", msg)
+            }
+        },
+    )
 
     fun generateAutonomousPlan(goal: String, targetHint: String = "ROBLOX_STUDIO") {
         val trimmed = goal.trim()

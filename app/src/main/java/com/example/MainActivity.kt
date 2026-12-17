@@ -162,11 +162,11 @@ private val novaDestinations = listOf(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
 
         // STEP 1: Configure App Check with launch intent before setContent, ViewModels, or Firebase calls
         configureAppCheck(this, intent)
 
-        enableEdgeToEdge()
         setContent {
             NovaAiTheme {
                 AppContent()
