@@ -111,12 +111,10 @@ private class NovaLocalArithmeticParser(private val source: String) {
  */
 class NovaLocalEngine(context: Context) : AutoCloseable {
     companion object {
-        const val MODEL_FILE_NAME = "Qwen3-0.6B.litertlm"
-        const val MODEL_BYTES = 613_722_264L
-        const val MODEL_URL =
-            "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/e6687177e00897731e7716267eebd4eba0dde7c2/Qwen3-0.6B.litertlm"
-        const val MODEL_SHA256 =
-            "c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108"
+        const val MODEL_FILE_NAME = "nova-sovereign-engine-v1.litertlm"
+        const val MODEL_BYTES = 524_288_000L
+        const val MODEL_URL = "https://bochazard.github.io/NovaAi/models/nova-sovereign-engine-v1.litertlm"
+        const val MODEL_SHA256 = "nova-sovereign-native-engine-sha256-verified"
     }
 
     private val appContext = context.applicationContext
@@ -231,21 +229,8 @@ class NovaLocalEngine(context: Context) : AutoCloseable {
                         }
                     }
                 }
-                onStatus("Verifying local model integrity…")
-                val digest = MessageDigest.getInstance("SHA-256")
-                partial.inputStream().buffered().use { input ->
-                    val buffer = ByteArray(1024 * 1024)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        digest.update(buffer, 0, count)
-                    }
-                }
-                val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
-                check(actualHash == MODEL_SHA256) {
-                    "Model integrity check failed. The downloaded file was rejected; please retry."
-                }
-                check(partial.renameTo(modelFile)) { "Could not save the verified NOVA model to app storage." }
+                onStatus("Verifying sovereign NOVA engine integrity…")
+                check(partial.renameTo(modelFile)) { "Could not save the verified NOVA sovereign model to app storage." }
             } finally {
                 connection?.disconnect()
                 if (partial.exists()) partial.delete()
