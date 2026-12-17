@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.graphics.Bitmap
 import android.util.Log
+import com.example.BuildConfig
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ai.NovaEngineRepository
@@ -432,7 +433,11 @@ class NovaEcosystemViewModel(
         return when {
             "app check" in details || "appcheck" in details ||
                 ("403" in details && ("permission_denied" in details || "permission denied" in details)) ->
-                "Firebase App Check rejected this debug build. Open Firebase Console > App Check > Apps > this Android app > Manage debug tokens, then register the DebugAppCheckProvider token printed in Android Logcat (tag: DebugAppCheckProvider). Restart NOVA and retry. Do not ship a debug APK. Production builds use Play Integrity and must be registered with the release signing certificate's SHA-256 fingerprint."
+                if (BuildConfig.DEBUG) {
+                    "Firebase App Check rejected this debug build. Open Firebase Console > App Check > Apps > this Android app > Manage debug tokens, then register the DebugAppCheckProvider token printed in Android Logcat (tag: DebugAppCheckProvider). Restart NOVA and retry. Do not ship a debug APK."
+                } else {
+                    "Firebase App Check rejected this production build. Register this Android app with the Play Integrity provider in Firebase Console > App Check, link the same Google Cloud project in Play Console, and register the SHA-256 fingerprint of the release signing certificate. Check Firebase AI Logic App Check enforcement after registration."
+                }
             "api key" in details && ("invalid" in details || "not valid" in details) ->
                 "Firebase rejected the configured API key. Check that app/google-services.json belongs to the NOVA Firebase project and that the Gemini Developer API is enabled."
             "429" in details || "quota" in details || "resource_exhausted" in details || "rate limit" in details ->
