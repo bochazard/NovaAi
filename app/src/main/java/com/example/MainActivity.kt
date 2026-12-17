@@ -39,10 +39,14 @@ import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -355,13 +359,22 @@ private fun NovaAuthenticatedShell(
                         ),
                         navigationIcon = {
                             if (!useRail) {
-                                IconButton(
-                                    onClick = { scope.launch { drawerState.open() } },
-                                    modifier = Modifier.testTag("drawer_menu_button"),
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Menu,
-                                        contentDescription = "Open navigation menu",
+                                    IconButton(
+                                        onClick = { scope.launch { drawerState.open() } },
+                                        modifier = Modifier.testTag("drawer_menu_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Menu,
+                                            contentDescription = "Open navigation menu",
+                                        )
+                                    }
+                                    TopBarModeSelector(
+                                        selectedMode = selectedMode,
+                                        onSelectMode = viewModel::selectReasoningMode,
                                     )
                                 }
                             }
@@ -651,6 +664,84 @@ private fun NovaAuthenticatedShell(
                 },
                 content = shellScaffold,
             )
+        }
+    }
+}
+
+
+@Composable
+private fun TopBarModeSelector(
+    selectedMode: com.example.data.model.ReasoningMode,
+    onSelectMode: (com.example.data.model.ReasoningMode) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val compactLabel = when (selectedMode) {
+        com.example.data.model.ReasoningMode.ARCHITECT -> "Architect"
+        com.example.data.model.ReasoningMode.DEEP_REASONING -> "Deep"
+        else -> selectedMode.label
+    }
+    Box {
+        Surface(
+            onClick = { expanded = true },
+            color = NovaSurface,
+            shape = RoundedCornerShape(99.dp),
+            border = BorderStroke(1.dp, NovaOutline.copy(alpha = 0.7f)),
+            modifier = Modifier
+                .height(38.dp)
+                .testTag("topbar_mode_selector"),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Psychology,
+                    contentDescription = null,
+                    tint = NovaVioletBright,
+                    modifier = Modifier.size(15.dp),
+                )
+                Text(
+                    text = compactLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                )
+                Icon(
+                    imageVector = Icons.Rounded.ExpandMore,
+                    contentDescription = "Choose reasoning mode",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = NovaSurface,
+        ) {
+            com.example.data.model.ReasoningMode.entries.forEach { mode ->
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(
+                                text = mode.label,
+                                fontWeight = if (mode == selectedMode) FontWeight.Bold else FontWeight.Medium,
+                                color = if (mode == selectedMode) NovaVioletBright else MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = mode.subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelectMode(mode)
+                    },
+                )
+            }
         }
     }
 }
