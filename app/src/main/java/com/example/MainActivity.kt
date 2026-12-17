@@ -373,8 +373,7 @@ private fun NovaAuthenticatedShell(
                                         )
                                     }
                                     TopBarModeSelector(
-                                        selectedMode = selectedMode,
-                                        )
+                                            )
                                 }
                             }
                         },
@@ -491,7 +490,6 @@ private fun NovaAuthenticatedShell(
                                     messagesState = messagesState,
                                     streamState = streamState,
                                     planState = planState,
-                                    onSelectMode = viewModel::selectReasoningMode,
                                     onSendPrompt = viewModel::sendEnginePrompt,
                                     onGeneratePlan = viewModel::generateAutonomousPlan,
                                     onDispatchPlanStep = viewModel::dispatchPlanStepToStudio,
