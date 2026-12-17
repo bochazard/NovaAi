@@ -373,7 +373,9 @@ private fun NovaAuthenticatedShell(
                                         )
                                     }
                                     TopBarModeSelector(
-                                            )
+                                        selectedMode = selectedMode,
+                                        onSelectMode = viewModel::selectReasoningMode,
+                                    )
                                 }
                             }
                         },
@@ -486,7 +488,6 @@ private fun NovaAuthenticatedShell(
                             composable(ROUTE_ENGINE) {
                                 NovaEngineScreen(
                                     activeProject = activeProject,
-                                    selectedMode = selectedMode,
                                     messagesState = messagesState,
                                     streamState = streamState,
                                     planState = planState,
