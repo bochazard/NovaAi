@@ -90,7 +90,6 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.example.data.ai.NovaEngineRepository
 import com.example.data.firestore.NovaWorkspaceRepository
 import com.example.data.remote.NovaBackendRepository
 import com.example.data.remote.RobloxConnectionStore
@@ -282,13 +281,11 @@ private fun NovaAuthenticatedShell(
                     "APPLICATION_KEY missing from CreationExtras"
                 }
                 val robloxStore = RobloxConnectionStore(app.applicationContext)
-                val aiRepo = NovaEngineRepository()
                 if (firebaseReady) {
                     val databaseId = app.getString(R.string.firestore_database_id)
                     val db = FirebaseFirestore.getInstance(databaseId)
                     NovaEcosystemViewModel(
                         workspaceRepo = NovaWorkspaceRepository(db),
-                        aiRepo = aiRepo,
                         backendRepo = NovaBackendRepository(),
                         currentUserId = currentUserId,
                         isStandaloneMode = false,
