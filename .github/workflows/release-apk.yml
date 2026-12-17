@@ -2,6 +2,7 @@ name: Release NOVA AI APK
 
 on:
   push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -122,18 +123,9 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --no-configuration-cache --console=plain -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
 
-      - name: Prepare Release asset
-        id: version
-        run: |
-          cp app/build/outputs/apk/debug/app-debug.apk NOVA-AI.apk
-          VERSION_NAME="$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"(.*)".*/\1/')"
-          if [ -z "$VERSION_NAME" ]; then VERSION_NAME="1.1.6"; fi
-          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
-
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+      - name: Upload debug APK for testing (not a public release)
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: v${{ steps.version.outputs.version_name }}.${{ github.run_number }}
-          name: NOVA AI v${{ steps.version.outputs.version_name }} (#${{ github.run_number }})
-          make_latest: true
-          files: NOVA-AI.apk
+          name: NOVA-AI-debug-${{ github.run_number }}
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
