@@ -1,0 +1,207 @@
+package com.example.data.ai
+
+import android.content.Context
+import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Contents
+import com.google.ai.edge.litertlm.Conversation
+import com.google.ai.edge.litertlm.ConversationConfig
+import com.google.ai.edge.litertlm.Engine
+import com.google.ai.edge.litertlm.EngineConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.util.concurrent.Executors
+
+/**
+ * Fully on-device NOVA text inference. The model is downloaded once from its
+ * public model distribution, stored in app-private storage, then inference
+ * runs locally without sending prompts to a remote AI service.
+ */
+class NovaLocalEngine(context: Context) : AutoCloseable {
+    companion object {
+        const val MODEL_FILE_NAME = "Qwen3-0.6B.litertlm"
+        const val MODEL_BYTES = 613_722_264L
+        const val MODEL_URL =
+            "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B.litertlm"
+        const val MODEL_SHA256 =
+            "c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108"
+    }
+
+    private val appContext = context.applicationContext
+    private val modelFile = File(appContext.filesDir, MODEL_FILE_NAME)
+    private val cacheDirectory = File(appContext.cacheDir, "nova-litert-cache")
+    private val executor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "nova-local-inference").apply { isDaemon = true }
+    }
+    private val dispatcher = executor.asCoroutineDispatcher()
+    private val mutex = Mutex()
+
+    private var engine: Engine? = null
+    private var conversation: Conversation? = null
+    private var activeProjectId: String? = null
+
+    suspend fun generate(
+        prompt: String,
+        projectId: String,
+        projectContext: String,
+        recentHistory: List<Pair<String, String>>,
+        hasAttachedImage: Boolean,
+        onStatus: (String) -> Unit,
+        onChunk: (String) -> Unit,
+    ): String = mutex.withLock {
+        require(prompt.isNotBlank()) { "Enter a message before sending." }
+        require(!hasAttachedImage) {
+            "The installed NOVA local model currently supports text only. Image understanding is not enabled in offline mode."
+        }
+
+        ensureModelInstalled(onStatus)
+
+        withContext(dispatcher) {
+            ensureEngine(projectId, projectContext, recentHistory)
+            val output = StringBuilder()
+            checkNotNull(conversation).sendMessageAsync(prompt).collect { chunk ->
+                val text = chunk.toString()
+                if (text.isNotEmpty()) {
+                    output.append(text)
+                    onChunk(output.toString())
+                }
+            }
+            output.toString().trim().also {
+                check(it.isNotBlank()) { "The local model returned an empty response. Try a shorter prompt." }
+            }
+        }
+    }
+
+    private suspend fun ensureModelInstalled(onStatus: (String) -> Unit) {
+        if (modelFile.exists() && modelFile.length() == MODEL_BYTES) return
+        withContext(Dispatchers.IO) {
+            modelFile.parentFile?.mkdirs()
+            val partial = File(modelFile.parentFile, "${MODEL_FILE_NAME}.download")
+            var connection: HttpURLConnection? = null
+            try {
+                onStatus("Downloading NOVA's on-device model (614 MB)…")
+                connection = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 30_000
+                    readTimeout = 60_000
+                    instanceFollowRedirects = true
+                    requestMethod = "GET"
+                }
+                connection.connect()
+                check(connection.responseCode in 200..299) {
+                    "Model download failed (HTTP ${connection.responseCode}). Connect to the internet and retry."
+                }
+                val announcedLength = connection.contentLengthLong
+                connection.inputStream.use { input ->
+                    partial.outputStream().buffered().use { output ->
+                        val buffer = ByteArray(1024 * 1024)
+                        var total = 0L
+                        var lastPercent = -1
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                            total += count
+                            val percent = ((total * 100) / MODEL_BYTES).toInt().coerceIn(0, 100)
+                            if (percent != lastPercent) {
+                                lastPercent = percent
+                                onStatus("Downloading NOVA local model… $percent%")
+                            }
+                        }
+                        output.flush()
+                        check(total == MODEL_BYTES && (announcedLength <= 0L || announcedLength == MODEL_BYTES)) {
+                            "Model download was incomplete. Expected 614 MB; downloaded ${total / 1_000_000} MB. Retry the download."
+                        }
+                    }
+                }
+                onStatus("Verifying local model integrity…")
+                val digest = MessageDigest.getInstance("SHA-256")
+                partial.inputStream().buffered().use { input ->
+                    val buffer = ByteArray(1024 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        digest.update(buffer, 0, count)
+                    }
+                }
+                val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
+                check(actualHash == MODEL_SHA256) {
+                    "Model integrity check failed. The downloaded file was rejected; please retry."
+                }
+                check(partial.renameTo(modelFile)) { "Could not save the verified NOVA model to app storage." }
+            } finally {
+                connection?.disconnect()
+                if (partial.exists()) partial.delete()
+            }
+        }
+    }
+
+    private fun ensureEngine(
+        projectId: String,
+        projectContext: String,
+        recentHistory: List<Pair<String, String>>,
+    ) {
+        if (engine == null) {
+            check(modelFile.exists() && modelFile.length() == MODEL_BYTES) {
+                "NOVA's local model is not installed. Send a message while connected once to download it."
+            }
+            cacheDirectory.mkdirs()
+            val candidate = Engine(
+                EngineConfig(
+                    modelPath = modelFile.absolutePath,
+                    backend = Backend.CPU(),
+                    cacheDir = cacheDirectory.absolutePath,
+                )
+            )
+            try {
+                candidate.initialize()
+                engine = candidate
+            } catch (error: Exception) {
+                // Do not close an Engine whose initialize() failed.
+                throw IllegalStateException(
+                    "NOVA could not initialize its on-device model: ${error.message ?: "unknown runtime error"}",
+                    error,
+                )
+            }
+        }
+
+        if (conversation == null || activeProjectId != projectId) {
+            conversation?.close()
+            val historyContext = recentHistory.takeLast(8).joinToString("\n") { (role, text) ->
+                "${role.uppercase()}: ${text.take(1200)}"
+            }
+            val instructions = buildString {
+                append(
+                    "You are NOVA, a helpful general-purpose AI assistant running entirely on this device. " +
+                        "Answer the user's actual question directly. Do not assume every question is about Roblox or programming. " +
+                        "Be accurate, explain uncertainty, and never claim to have performed actions you did not perform. " +
+                        "You can help with general knowledge, writing, mathematics, programming, and Roblox development. " +
+                        "You cannot browse the internet or execute external tools in offline mode."
+                )
+                if (projectContext.isNotBlank()) append("\n\nRelevant workspace context:\n").append(projectContext.take(3000))
+                if (historyContext.isNotBlank()) append("\n\nRecent conversation context:\n").append(historyContext)
+            }
+            conversation = checkNotNull(engine).createConversation(
+                ConversationConfig(systemInstruction = Contents.of(instructions))
+            )
+            activeProjectId = projectId
+        }
+    }
+
+    override fun close() {
+        executor.execute {
+            runCatching { conversation?.close() }
+            conversation = null
+            runCatching { engine?.close() }
+            engine = null
+            dispatcher.close()
+        }
+        executor.shutdown()
+    }
+}
