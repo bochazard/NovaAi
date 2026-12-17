@@ -11,6 +11,7 @@ import com.example.data.remote.NovaPullResult
 import com.example.data.remote.NovaSecurityGuard
 import com.example.data.remote.RobloxAccountLink
 import com.example.data.remote.RobloxConnectionStore
+import com.example.data.remote.RobloxOAuthHelper
 import com.example.data.routing.ExecutionChannel
 import com.example.data.routing.NovaExecutionRouter
 import com.example.data.templates.NovaEcosystemAssets
@@ -32,8 +33,8 @@ class ExampleRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
         assertEquals("NOVA AI", appName)
-        assertEquals("1.1.7", BuildConfig.VERSION_NAME)
-        assertEquals(18, BuildConfig.VERSION_CODE)
+        assertEquals("1.1.9", BuildConfig.VERSION_NAME)
+        assertEquals(20, BuildConfig.VERSION_CODE)
     }
 
     @Test
@@ -42,6 +43,7 @@ class ExampleRobolectricTest {
         assertTrue(luaPlugin.contains(DEFAULT_NOVA_BACKEND_URL))
         assertTrue(luaPlugin.contains("ChangeHistoryService"))
         assertTrue(luaPlugin.contains("create_or_update_script"))
+        assertTrue(luaPlugin.contains("PointLight"))
         assertFalse(luaPlugin.contains("loadstring("))
         assertFalse(luaPlugin.contains("AIza"))
 
@@ -253,5 +255,46 @@ class ExampleRobolectricTest {
         val loaded = store.load("test_op")
         assertTrue(loaded.isConnected)
         assertEquals("ZitroLee", loaded.username)
+    }
+
+    @Test
+    fun `roblox oauth helper builds valid pkce authorize uri with client id 7980976243739346890 and parses callbacks`() {
+        assertEquals("7980976243739346890", RobloxOAuthHelper.ROBLOX_OAUTH_CLIENT_ID)
+
+        val (uri, pending) = RobloxOAuthHelper.createAuthorizationRequest(
+            redirectUri = RobloxOAuthHelper.ROBLOX_REDIRECT_URI_APP,
+            placeIdHint = "1818",
+        )
+        assertEquals("https", uri.scheme)
+        assertEquals("apis.roblox.com", uri.host)
+        assertEquals("/oauth/v1/authorize", uri.path)
+        assertEquals("7980976243739346890", uri.getQueryParameter("client_id"))
+        assertEquals("code", uri.getQueryParameter("response_type"))
+        assertEquals("S256", uri.getQueryParameter("code_challenge_method"))
+        assertEquals("openid profile", uri.getQueryParameter("scope"))
+        assertEquals(pending.state, uri.getQueryParameter("state"))
+        assertEquals(
+            RobloxOAuthHelper.computeCodeChallenge(pending.codeVerifier),
+            uri.getQueryParameter("code_challenge"),
+        )
+
+        val appCallback = android.net.Uri.parse("novaai://oauth/roblox?code=abc123&state=${pending.state}")
+        assertTrue(RobloxOAuthHelper.isRobloxOAuthCallbackUri(appCallback))
+        val parsed = RobloxOAuthHelper.parseCallback(appCallback.toString())
+        assertEquals("abc123", parsed.code)
+        assertEquals(pending.state, parsed.state)
+
+        val webCallback = android.net.Uri.parse("https://bochazard.github.io/NovaAi/roblox-callback.html?code=xyz789&state=${pending.state}")
+        assertTrue(RobloxOAuthHelper.isRobloxOAuthCallbackUri(webCallback))
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = RobloxConnectionStore(context)
+        store.savePendingOAuth("oauth_user", pending)
+        val restored = store.loadPendingOAuth("oauth_user")
+        assertEquals(pending.codeVerifier, restored?.codeVerifier)
+        assertEquals(pending.state, restored?.state)
+        assertEquals("7980976243739346890", restored?.clientId)
+        store.clearPendingOAuth("oauth_user")
+        assertEquals(null, store.loadPendingOAuth("oauth_user"))
     }
 }

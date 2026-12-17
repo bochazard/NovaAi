@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="NOVA AI Roblox OAuth 2.0 Callback Redirect" />
+  <title>NOVA AI — Roblox OAuth Callback</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./assets/styles.css" />
+</head>
+<body>
+  <canvas id="nova-canvas" aria-hidden="true"></canvas>
+  <div class="aurora-backdrop" aria-hidden="true">
+    <div class="aurora-orb one"></div>
+    <div class="aurora-orb two"></div>
+  </div>
+  <div class="grid-overlay" aria-hidden="true"></div>
+
+  <main class="container" style="min-height:100vh;display:grid;place-items:center;padding:32px 0;">
+    <section class="glass-card" style="max-width:540px;width:100%;text-align:center;padding:34px;">
+      <div class="pill-badge" style="margin-inline:auto;">
+        <span class="pulse-dot" aria-hidden="true"></span>
+        <span>Roblox OAuth 2.0 PKCE Bridge</span>
+      </div>
+      <h1 id="cb-title" style="margin:0 0 10px;font-size:1.75rem;">Returning to NOVA AI...</h1>
+      <p id="cb-subtitle" style="color:var(--text-secondary);margin:0 0 24px;">
+        Passing your verified Roblox authorization code back to the NOVA AI Android app.
+      </p>
+
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <a id="open-app-btn" class="btn btn-primary" href="novaai://oauth/roblox">
+          Open NOVA AI App
+        </a>
+        <button id="copy-url-btn" class="btn btn-secondary" type="button">
+          Copy Callback URL (Manual Fallback)
+        </button>
+        <a class="btn btn-secondary" href="./index.html">
+          Back to NOVA AI Website
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <script src="./assets/app.js"></script>
+  <script>
+    (function () {
+      const search = window.location.search || "";
+      const params = new URLSearchParams(search);
+      const err = params.get("error");
+      const code = params.get("code");
+      const appLink = "novaai://oauth/roblox" + search;
+
+      const openBtn = document.getElementById("open-app-btn");
+      const copyBtn = document.getElementById("copy-url-btn");
+      const titleEl = document.getElementById("cb-title");
+      const subtitleEl = document.getElementById("cb-subtitle");
+
+      if (openBtn) openBtn.setAttribute("href", appLink);
+
+      if (err) {
+        if (titleEl) titleEl.textContent = "Roblox Authorization Cancelled or Declined";
+        if (subtitleEl) subtitleEl.textContent = params.get("error_description") || err;
+      } else if (code) {
+        if (titleEl) titleEl.textContent = "Authorization Confirmed!";
+        if (subtitleEl) subtitleEl.textContent = "Tap 'Open NOVA AI App' below if Android does not switch back automatically.";
+        setTimeout(() => {
+          window.location.href = appLink;
+        }, 350);
+      } else {
+        if (titleEl) titleEl.textContent = "NOVA AI OAuth Callback Ready";
+        if (subtitleEl) subtitleEl.textContent = "Register https://bochazard.github.io/NovaAi/roblox-callback.html in Roblox Creator Dashboard.";
+      }
+
+      if (copyBtn) {
+        copyBtn.addEventListener("click", () => {
+          navigator.clipboard.writeText(window.location.href).then(() => {
+            copyBtn.textContent = "Callback URL Copied!";
+          });
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

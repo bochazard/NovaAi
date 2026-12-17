@@ -10,6 +10,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -607,46 +608,7 @@ class NovaBackendRepository {
                 )
             }
 
-            var resolvedUniverseId = ""
-            var resolvedUniverseName = ""
-            if (cleanPlaceId.isNotEmpty()) {
-                val placeReq = Request.Builder()
-                    .url("https://apis.roblox.com/universes/v1/places/$cleanPlaceId/universe")
-                    .get()
-                    .header("Accept", "application/json")
-                    .build()
-
-                client.newCall(placeReq).execute().use { placeResp ->
-                    if (placeResp.isSuccessful) {
-                        val placeJson = runCatching { JSONObject(placeResp.body?.string().orEmpty()) }.getOrNull()
-                        val uid = placeJson?.optLong("universeId", 0L) ?: 0L
-                        if (uid > 0L) {
-                            resolvedUniverseId = uid.toString()
-                        }
-                    } else {
-                        return@withContext Result.failure(
-                            IllegalStateException("Roblox Place ID '$cleanPlaceId' could not be verified (HTTP ${placeResp.code}).")
-                        )
-                    }
-                }
-
-                if (resolvedUniverseId.isNotEmpty()) {
-                    val gameReq = Request.Builder()
-                        .url("https://games.roblox.com/v1/games?universeIds=$resolvedUniverseId")
-                        .get()
-                        .header("Accept", "application/json")
-                        .build()
-
-                    client.newCall(gameReq).execute().use { gameResp ->
-                        if (gameResp.isSuccessful) {
-                            val gameJson = runCatching { JSONObject(gameResp.body?.string().orEmpty()) }.getOrNull()
-                            val dataArr = gameJson?.optJSONArray("data")
-                            val gameObj = if (dataArr != null && dataArr.length() > 0) dataArr.optJSONObject(0) else null
-                            resolvedUniverseName = gameObj?.optString("name", "").orEmpty()
-                        }
-                    }
-                }
-            }
+            val (resolvedUniverseId, resolvedUniverseName) = resolvePlaceUniverse(cleanPlaceId)
 
             Result.success(
                 RobloxAccountLink(
@@ -656,6 +618,7 @@ class NovaBackendRepository {
                     placeId = cleanPlaceId,
                     universeId = resolvedUniverseId,
                     universeName = resolvedUniverseName,
+                    authMethod = "ROBLOX_USERNAME",
                     isConnected = true,
                     lastVerifiedEpochMs = System.currentTimeMillis(),
                 )
@@ -666,6 +629,165 @@ class NovaBackendRepository {
             Log.e(TAG, "Roblox account verification failed: ${e.javaClass.simpleName}")
             Result.failure(e)
         }
+    }
+
+    suspend fun exchangeRobloxOAuthCode(
+        code: String,
+        codeVerifier: String,
+        redirectUri: String,
+        clientId: String = RobloxOAuthHelper.ROBLOX_OAUTH_CLIENT_ID,
+        placeIdHint: String = "",
+    ): Result<RobloxAccountLink> = withContext(Dispatchers.IO) {
+        try {
+            val cleanCode = code.trim()
+            require(cleanCode.isNotEmpty()) { "Missing Roblox OAuth authorization code." }
+            val cleanPlaceId = placeIdHint.trim()
+            if (cleanPlaceId.isNotEmpty()) {
+                require(cleanPlaceId.all { it.isDigit() } && cleanPlaceId.length <= 20) {
+                    "Roblox Place ID must contain digits only."
+                }
+            }
+
+            enforceRateLimit()
+            val tokenBody = FormBody.Builder()
+                .add("grant_type", "authorization_code")
+                .add("client_id", clientId.trim().ifBlank { RobloxOAuthHelper.ROBLOX_OAUTH_CLIENT_ID })
+                .add("code", cleanCode)
+                .add("redirect_uri", redirectUri.trim())
+                .add("code_verifier", codeVerifier.trim())
+                .build()
+
+            val tokenRequest = Request.Builder()
+                .url(RobloxOAuthHelper.ROBLOX_TOKEN_URL)
+                .post(tokenBody)
+                .header("Accept", "application/json")
+                .build()
+
+            val accessToken: String
+            client.newCall(tokenRequest).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                val json = runCatching { JSONObject(body) }.getOrNull()
+                if (!response.isSuccessful) {
+                    val errDesc = json?.optString("error_description")?.takeIf { it.isNotBlank() }
+                        ?: json?.optString("error")?.takeIf { it.isNotBlank() }
+                        ?: "Roblox token exchange failed (HTTP ${response.code})."
+                    return@withContext Result.failure(IllegalStateException(errDesc))
+                }
+                val parsedToken = json?.optString("access_token").orEmpty()
+                if (parsedToken.isBlank()) {
+                    return@withContext Result.failure(
+                        IllegalStateException("Roblox did not return an OAuth access token.")
+                    )
+                }
+                accessToken = parsedToken
+            }
+
+            val userInfoReq = Request.Builder()
+                .url(RobloxOAuthHelper.ROBLOX_USERINFO_URL)
+                .get()
+                .header("Authorization", "Bearer $accessToken")
+                .header("Accept", "application/json")
+                .build()
+
+            var resolvedUserId = 0L
+            var resolvedUsername = ""
+            var resolvedDisplayName = ""
+            var avatarUrl = ""
+
+            client.newCall(userInfoReq).execute().use { infoResp ->
+                val body = infoResp.body?.string().orEmpty()
+                if (!infoResp.isSuccessful) {
+                    return@withContext Result.failure(
+                        IllegalStateException("Failed to fetch Roblox UserInfo (HTTP ${infoResp.code}).")
+                    )
+                }
+                val json = runCatching { JSONObject(body) }.getOrNull()
+                    ?: return@withContext Result.failure(IllegalStateException("Invalid Roblox UserInfo response."))
+                resolvedUserId = json.optString("sub", "").toLongOrNull() ?: 0L
+                resolvedUsername = json.optString("preferred_username")
+                    .ifBlank { json.optString("name") }
+                    .ifBlank { json.optString("nickname") }
+                resolvedDisplayName = json.optString("nickname")
+                    .ifBlank { json.optString("name") }
+                    .ifBlank { resolvedUsername }
+                avatarUrl = json.optString("picture", "")
+            }
+
+            if (resolvedUserId <= 0L || resolvedUsername.isBlank()) {
+                return@withContext Result.failure(
+                    IllegalStateException("Roblox OAuth UserInfo did not include a valid account ID.")
+                )
+            }
+
+            val (resolvedUniverseId, resolvedUniverseName) = if (cleanPlaceId.isNotEmpty()) {
+                runCatching { resolvePlaceUniverse(cleanPlaceId) }.getOrDefault("" to "")
+            } else {
+                "" to ""
+            }
+
+            Result.success(
+                RobloxAccountLink(
+                    username = resolvedUsername,
+                    displayName = resolvedDisplayName,
+                    robloxUserId = resolvedUserId,
+                    placeId = cleanPlaceId,
+                    universeId = resolvedUniverseId,
+                    universeName = resolvedUniverseName,
+                    avatarUrl = avatarUrl,
+                    authMethod = "ROBLOX_OAUTH_PKCE",
+                    oauthClientId = clientId.trim().ifBlank { RobloxOAuthHelper.ROBLOX_OAUTH_CLIENT_ID },
+                    isConnected = true,
+                    lastVerifiedEpochMs = System.currentTimeMillis(),
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Roblox OAuth exchange failed: ${e.javaClass.simpleName}")
+            Result.failure(e)
+        }
+    }
+
+    private fun resolvePlaceUniverse(cleanPlaceId: String): Pair<String, String> {
+        if (cleanPlaceId.isEmpty()) return "" to ""
+        var resolvedUniverseId = ""
+        var resolvedUniverseName = ""
+
+        val placeReq = Request.Builder()
+            .url("https://apis.roblox.com/universes/v1/places/$cleanPlaceId/universe")
+            .get()
+            .header("Accept", "application/json")
+            .build()
+
+        client.newCall(placeReq).execute().use { placeResp ->
+            if (placeResp.isSuccessful) {
+                val placeJson = runCatching { JSONObject(placeResp.body?.string().orEmpty()) }.getOrNull()
+                val uid = placeJson?.optLong("universeId", 0L) ?: 0L
+                if (uid > 0L) {
+                    resolvedUniverseId = uid.toString()
+                }
+            } else {
+                throw IllegalStateException("Roblox Place ID '$cleanPlaceId' could not be verified (HTTP ${placeResp.code}).")
+            }
+        }
+
+        if (resolvedUniverseId.isNotEmpty()) {
+            val gameReq = Request.Builder()
+                .url("https://games.roblox.com/v1/games?universeIds=$resolvedUniverseId")
+                .get()
+                .header("Accept", "application/json")
+                .build()
+
+            client.newCall(gameReq).execute().use { gameResp ->
+                if (gameResp.isSuccessful) {
+                    val gameJson = runCatching { JSONObject(gameResp.body?.string().orEmpty()) }.getOrNull()
+                    val dataArr = gameJson?.optJSONArray("data")
+                    val gameObj = if (dataArr != null && dataArr.length() > 0) dataArr.optJSONObject(0) else null
+                    resolvedUniverseName = gameObj?.optString("name", "").orEmpty()
+                }
+            }
+        }
+        return resolvedUniverseId to resolvedUniverseName
     }
 
     private companion object {

@@ -1,30 +1,126 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="NOVA AI privacy policy"><title>NOVA AI — Privacy Policy</title><style>body{font:16px/1.7 system-ui,sans-serif;max-width:850px;margin:40px auto;padding:0 20px;color:#e9edf5;background:#10131b}a{color:#8bb8ff}h1,h2{line-height:1.25}main{background:#191f2b;padding:clamp(20px,4vw,40px);border-radius:18px}small,.muted{color:#aab4c5}</style></head><body><main>
-<p><a href="./index.html">NOVA AI home</a> · <a href="./terms-of-service.html">Terms of Service</a></p>
-<h1>Privacy Policy</h1><p class="muted"><strong>Effective date:</strong> December 17, 2026 · <strong>Last updated:</strong> December 17, 2026</p>
-<p>This Privacy Policy explains how NOVA AI (“NOVA AI,” “we,” “us,” or “our”) handles information when you install or use the NOVA AI Android application and related services. NOVA AI is distributed as an Android APK through the project’s GitHub releases. This policy describes the app and integrations as they are made available; features and data flows may change as the product develops.</p>
-<h2>1. Information that may be processed</h2>
-<ul><li><strong>Account and authentication information:</strong> information needed to create or sign in to a NOVA AI account through the authentication providers enabled in the app. If you choose to connect a Roblox account, NOVA may receive the account/profile information permitted by the Roblox authorization scopes you approve.</li><li><strong>Prompts and development content:</strong> messages, code, project descriptions, files, and other content that you choose to submit to NOVA AI for AI assistance.</li><li><strong>Project and connection settings:</strong> preferences, saved configuration, and connection metadata needed for app features, including any MCP server endpoint or Studio/plugin connection details you choose to configure. Do not enter passwords, private keys, or access tokens into ordinary text fields.</li><li><strong>Service and diagnostic information:</strong> technical information processed by the app or its service providers to operate, secure, troubleshoot, and maintain the service. The exact information depends on the enabled feature and provider.</li></ul>
-<h2>2. How information is used</h2>
-<p>Information may be used to provide sign-in, account and project features; process prompts and code requests; connect authorized Roblox, Studio, plugin, or MCP services; save settings and data you ask the app to retain; protect the service against abuse; diagnose failures; and respond to support or privacy requests.</p>
-<h2>3. AI providers and third-party services</h2>
-<p>When you use AI features, the content required to answer your request may be transmitted to the AI model or service configured for that feature. NOVA AI uses Firebase services in its Android application, including Firebase Authentication, Firestore, and Firebase AI dependencies. Those services process information under their own terms and privacy documentation. If you connect Roblox, an MCP server, or a Studio/plugin service, information necessary for the connection or action may be sent to that service. Each third-party provider has its own privacy practices. Review them before connecting or submitting information.</p>
-<p>We do not control third-party services and cannot make promises about their independent retention or processing. NOVA AI should request only the access needed for a feature, and you should review authorization screens before granting access.</p>
-<h2>4. Sharing</h2>
-<p>Information may be processed by infrastructure, authentication, database, AI, and integration providers only as needed to operate features you use, maintain security, or comply with law. Information may also be disclosed where required by law or to protect users, the service, or others. This policy does not claim that every integration is enabled in every release.</p>
-<h2>5. Storage and retention</h2>
-<p>Information is retained for as long as needed to provide the relevant feature, maintain account or project state, meet legal obligations, resolve disputes, and protect the service. Retention periods can vary by data type and third-party provider. Removing the app from your device may not delete information already stored by an online service.</p>
-<h2>6. Security</h2>
-<p>We use the security controls available in the app and its service infrastructure, but no internet transmission or storage system can be guaranteed to be completely secure. Keep your device updated, protect your account, and never share OAuth client secrets, API keys, passwords, or private access tokens. Secrets for server-side integrations must remain on secure servers and must not be embedded in a public APK or repository.</p>
-<h2>7. Your choices and requests</h2>
-<p>You can choose whether to connect optional third-party accounts or MCP servers and what content to submit to AI features. You may disconnect integrations where the app/provider offers that control and revoke third-party authorization through the provider. To ask about access, correction, or deletion of information associated with NOVA AI, contact the project maintainer through the <a href="https://github.com/bochazard/NovaAi">NOVA AI GitHub repository</a> or the maintainer’s GitHub profile. Do not post passwords, tokens, private code, or sensitive personal information in a public issue.</p>
-<h2>8. Children</h2>
-<p>NOVA AI is a development tool and is not designed to knowingly collect personal information from children in violation of applicable law. If you believe a child has provided personal information, contact the maintainer using the channel above so the request can be reviewed.</p>
-<h2>9. International processing</h2>
-<p>Service providers may process information in countries other than the country where you live. Applicable safeguards depend on the provider and the services used.</p>
-<h2>10. Changes</h2>
-<p>This policy may be updated as NOVA AI changes. The latest version will be published at this page with a revised “Last updated” date. Material changes should be reviewed before continuing to use affected features.</p>
-<h2>11. Contact</h2>
-<p>For privacy questions or requests, use the contact options on the <a href="https://github.com/bochazard">project maintainer’s GitHub profile</a> or the <a href="https://github.com/bochazard/NovaAi">NOVA AI repository</a>. Avoid placing confidential information in public GitHub discussions.</p>
-<p class="muted"><small>This document is a product privacy notice, not legal advice. The maintainer should verify the actual production data flows, contact channel, retention practices, and applicable legal requirements before submitting the app for external review.</small></p>
-</main></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="NOVA AI Privacy Policy" />
+  <title>NOVA AI — Privacy Policy</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./assets/styles.css" />
+</head>
+<body>
+  <canvas id="nova-canvas" aria-hidden="true"></canvas>
+  <div class="aurora-backdrop" aria-hidden="true">
+    <div class="aurora-orb one"></div>
+    <div class="aurora-orb two"></div>
+  </div>
+  <div class="grid-overlay" aria-hidden="true"></div>
+
+  <div class="page-shell">
+    <header class="nav-wrap">
+      <div class="container nav-inner">
+        <a class="brand" href="./index.html">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z" fill="#C8B2FF"/>
+            </svg>
+          </span>
+          <span>NOVA AI</span>
+        </a>
+        <nav class="nav-links" data-nav-links aria-label="Primary navigation">
+          <a href="./index.html">Home</a>
+          <a href="./index.html#download">Download APK</a>
+          <a class="active" href="./privacy-policy.html">Privacy Policy</a>
+          <a href="./terms-of-service.html">Terms of Service</a>
+        </nav>
+        <div class="nav-actions">
+          <a class="btn btn-primary btn-sm apk-download-btn" href="https://github.com/bochazard/NovaAi/releases/latest">Download APK</a>
+          <button class="nav-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false" data-nav-toggle>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container policy-layout">
+      <aside class="policy-toc" aria-label="Privacy sections">
+        <h4>Contents</h4>
+        <a href="#sec-1">1. Information Processed</a>
+        <a href="#sec-2">2. How Information Is Used</a>
+        <a href="#sec-3">3. AI &amp; Third-Party Services</a>
+        <a href="#sec-4">4. Sharing</a>
+        <a href="#sec-5">5. Storage &amp; Retention</a>
+        <a href="#sec-6">6. Security</a>
+        <a href="#sec-7">7. Your Choices</a>
+        <a href="#sec-8">8. Children</a>
+        <a href="#sec-9">9. International Processing</a>
+        <a href="#sec-10">10. Changes</a>
+        <a href="#sec-11">11. Contact</a>
+      </aside>
+
+      <article class="policy-article">
+        <div class="pill-badge" style="margin-bottom:14px;">Effective: December 17, 2026</div>
+        <h1>Privacy Policy</h1>
+        <p><strong>Effective date:</strong> December 17, 2026 · <strong>Last updated:</strong> December 17, 2026</p>
+        <p>This Privacy Policy explains how NOVA AI (“NOVA AI,” “we,” “us,” or “our”) handles information when you install or use the NOVA AI Android application and related services. NOVA AI is distributed as an Android APK through the project’s GitHub releases. This policy describes the app and integrations as they are made available; features and data flows may change as the product develops.</p>
+
+        <h2 id="sec-1">1. Information that may be processed</h2>
+        <ul>
+          <li><strong>Account and authentication information:</strong> information needed to create or sign in to a NOVA AI account through the authentication providers enabled in the app. If you choose to connect a Roblox account via OAuth 2.0 PKCE, NOVA receives the account/profile information permitted by the Roblox authorization scopes you approve.</li>
+          <li><strong>Prompts and development content:</strong> messages, code, project descriptions, images, and other content that you choose to submit to NOVA AI for AI assistance.</li>
+          <li><strong>Project and connection settings:</strong> preferences, saved configuration, and connection metadata needed for app features, including any MCP server endpoint or Studio/plugin connection details you choose to configure. Do not enter passwords, private keys, or access tokens into ordinary text fields.</li>
+          <li><strong>Service and diagnostic information:</strong> technical information processed by the app or its service providers to operate, secure, troubleshoot, and maintain the service.</li>
+        </ul>
+
+        <h2 id="sec-2">2. How information is used</h2>
+        <p>Information may be used to provide sign-in, account and project features; process prompts and code requests; connect authorized Roblox, Studio, plugin, or MCP services; save settings and data you ask the app to retain; protect the service against abuse; diagnose failures; and respond to support or privacy requests.</p>
+
+        <h2 id="sec-3">3. AI providers and third-party services</h2>
+        <p>When you use AI features, the content required to answer your request may be transmitted to the AI model or service configured for that feature. NOVA AI uses Firebase services in its Android application, including Firebase Authentication, Firestore, App Check, and Firebase AI Logic. Those services process information under their own terms and privacy documentation. If you connect Roblox, an MCP server, or a Studio/plugin service, information necessary for the connection or action may be sent to that service. Each third-party provider has its own privacy practices. Review them before connecting or submitting information.</p>
+        <p>We do not control third-party services and cannot make promises about their independent retention or processing. NOVA AI requests only the access needed for a feature, and you should review authorization screens before granting access.</p>
+
+        <h2 id="sec-4">4. Sharing</h2>
+        <p>Information may be processed by infrastructure, authentication, database, AI, and integration providers only as needed to operate features you use, maintain security, or comply with law. Information may also be disclosed where required by law or to protect users, the service, or others.</p>
+
+        <h2 id="sec-5">5. Storage and retention</h2>
+        <p>Information is retained for as long as needed to provide the relevant feature, maintain account or project state, meet legal obligations, resolve disputes, and protect the service. Retention periods can vary by data type and third-party provider. Removing the app from your device may not delete information already stored by an online service.</p>
+
+        <h2 id="sec-6">6. Security</h2>
+        <p>We use the security controls available in the app and its service infrastructure, including PKCE OAuth 2.0, HTTPS validation, and Firebase App Check, though no internet transmission or storage system can be guaranteed completely secure. Keep your device updated, protect your account, and never share OAuth client secrets, API keys, passwords, or private access tokens.</p>
+
+        <h2 id="sec-7">7. Your choices and requests</h2>
+        <p>You can choose whether to connect optional third-party accounts or MCP servers and what content to submit to AI features. You may disconnect integrations inside the app and revoke third-party authorization through your provider settings. To ask about access, correction, or deletion of information associated with NOVA AI, contact the project maintainer through the <a href="https://github.com/bochazard/NovaAi">NOVA AI GitHub repository</a> or the <a href="https://github.com/bochazard">maintainer’s GitHub profile</a>. Do not post passwords, tokens, private code, or sensitive personal information in a public issue.</p>
+
+        <h2 id="sec-8">8. Children</h2>
+        <p>NOVA AI is a development tool and is not designed to knowingly collect personal information from children in violation of applicable law. If you believe a child has provided personal information, contact the maintainer using the channel above so the request can be reviewed.</p>
+
+        <h2 id="sec-9">9. International processing</h2>
+        <p>Service providers may process information in countries other than the country where you live. Applicable safeguards depend on the provider and the services used.</p>
+
+        <h2 id="sec-10">10. Changes</h2>
+        <p>This policy may be updated as NOVA AI changes. The latest version will be published at this page with a revised “Last updated” date. Material changes should be reviewed before continuing to use affected features.</p>
+
+        <h2 id="sec-11">11. Contact</h2>
+        <p>For privacy questions or requests, use the contact options on the <a href="https://github.com/bochazard">project maintainer’s GitHub profile</a> or the <a href="https://github.com/bochazard/NovaAi">NOVA AI repository</a>. Avoid placing confidential information in public GitHub discussions.</p>
+      </article>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div>© 2026 <strong>NOVA AI</strong></div>
+        <div class="footer-links">
+          <a href="./index.html">Home</a>
+          <a href="./terms-of-service.html">Terms of Service</a>
+          <a href="https://github.com/bochazard/NovaAi/releases/latest">Download APK</a>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <script src="./assets/app.js"></script>
+</body>
+</html>

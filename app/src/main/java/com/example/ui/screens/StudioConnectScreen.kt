@@ -23,13 +23,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -45,6 +51,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,12 +63,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.DEFAULT_NOVA_BACKEND_URL
 import com.example.data.model.NovaProject
 import com.example.data.remote.RobloxAccountLink
+import com.example.data.remote.RobloxOAuthHelper
 import com.example.data.templates.NovaEcosystemAssets
 import com.example.ui.BackendState
 import com.example.ui.UiState
@@ -91,6 +101,8 @@ fun StudioConnectScreen(
     onRefreshTelemetry: () -> Unit,
     onSyncWorkspace: () -> Unit,
     onAnalyzeStudioOps: () -> Unit = {},
+    onStartRobloxOAuth: (redirectUri: String, placeIdHint: String) -> Unit = { _, _ -> },
+    onCompleteRobloxOAuthCallback: (String) -> Unit = {},
     onConnectRoblox: (username: String, placeId: String) -> Unit = { _, _ -> },
     onDisconnectRoblox: () -> Unit = {},
     onTestStudioConnection: () -> Unit = {},
@@ -132,10 +144,22 @@ fun StudioConnectScreen(
         )
     }
 
+    val clipboard = LocalClipboardManager.current
     var robloxUsernameInput by remember(robloxLink.username) {
         mutableStateOf(robloxLink.username)
     }
     var robloxPlaceIdInput by remember(robloxLink.placeId) { mutableStateOf(robloxLink.placeId) }
+    var selectedRedirectUri by remember { mutableStateOf(RobloxOAuthHelper.ROBLOX_REDIRECT_URI_APP) }
+    var showAdvancedRobloxOptions by remember { mutableStateOf(false) }
+    var manualCallbackInput by remember { mutableStateOf("") }
+    var copiedRedirectUri by remember { mutableStateOf(false) }
+
+    LaunchedEffect(copiedRedirectUri) {
+        if (copiedRedirectUri) {
+            delay(1800)
+            copiedRedirectUri = false
+        }
+    }
 
     LaunchedEffect(backendState.autoReconnect, activeProject?.backendUrl) {
         if (backendState.autoReconnect) {
@@ -158,13 +182,15 @@ fun StudioConnectScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // 1. Roblox Experience & Studio Plugin Bridge (Clean native card)
+        // 1. Official Roblox OAuth 2.0 PKCE + Studio Bridge
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = NovaSurface),
-                border = BorderStroke(1.dp, if (robloxLink.isConnected) NovaEmerald.copy(alpha = 0.5f) else NovaOutline),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().testTag("roblox_bridge_card"),
+                border = BorderStroke(1.dp, if (robloxLink.isConnected) NovaEmerald.copy(alpha = 0.55f) else NovaOutline),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("roblox_bridge_card"),
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -178,85 +204,146 @@ fun StudioConnectScreen(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f),
                         ) {
                             Surface(
                                 shape = CircleShape,
                                 color = if (robloxLink.isConnected) NovaEmerald else NovaVioletBright,
-                                modifier = Modifier.size(36.dp),
+                                modifier = Modifier.size(38.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Link,
+                                        imageVector = if (robloxLink.isConnected) Icons.Rounded.VerifiedUser else Icons.Rounded.Link,
                                         contentDescription = null,
                                         tint = Color.White,
-                                        modifier = Modifier.size(18.dp),
+                                        modifier = Modifier.size(19.dp),
                                     )
                                 }
                             }
                             Column {
                                 Text(
-                                    text = "Roblox Studio Connection",
+                                    text = "Roblox OAuth Connection",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
-                                    text = if (robloxLink.isConnected) "Connected as @${robloxLink.username}" else "Not Linked",
+                                    text = if (robloxLink.isConnected) {
+                                        "Connected as @${robloxLink.username} (ID ${robloxLink.robloxUserId})"
+                                    } else {
+                                        "OAuth 2.0 PKCE • Client ID ${RobloxOAuthHelper.ROBLOX_OAUTH_CLIENT_ID}"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (robloxLink.isConnected) NovaEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (robloxLink.isConnected) NovaEmerald else NovaCyanAccent,
+                                )
+                            }
+                        }
+
+                        if (robloxLink.isConnected) {
+                            NovaStatusBadge(
+                                label = if (robloxLink.authMethod == "ROBLOX_OAUTH_PKCE") "OAuth Verified" else "Linked",
+                                dotColor = NovaEmerald,
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Authorize directly on Roblox using official OAuth 2.0 PKCE (Client ID ${RobloxOAuthHelper.ROBLOX_OAUTH_CLIENT_ID}) to bind your creator identity and Studio workspace.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FilterChip(
+                            selected = selectedRedirectUri == RobloxOAuthHelper.ROBLOX_REDIRECT_URI_APP,
+                            onClick = { selectedRedirectUri = RobloxOAuthHelper.ROBLOX_REDIRECT_URI_APP },
+                            label = { Text("App Link (novaai://)") },
+                            modifier = Modifier.testTag("roblox_redirect_app_chip"),
+                        )
+                        FilterChip(
+                            selected = selectedRedirectUri == RobloxOAuthHelper.ROBLOX_REDIRECT_URI_WEB,
+                            onClick = { selectedRedirectUri = RobloxOAuthHelper.ROBLOX_REDIRECT_URI_WEB },
+                            label = { Text("Web Callback (GitHub Pages)") },
+                            modifier = Modifier.testTag("roblox_redirect_web_chip"),
+                        )
+                    }
+
+                    Surface(
+                        color = NovaObsidian,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, NovaOutline.copy(alpha = 0.6f)),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Redirect URI (register in Roblox Creator Dashboard)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = selectedRedirectUri,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = NovaCyanAccent,
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(selectedRedirectUri))
+                                    copiedRedirectUri = true
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("copy_roblox_redirect_uri"),
+                            ) {
+                                Icon(
+                                    imageVector = if (copiedRedirectUri) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                                    contentDescription = "Copy Roblox OAuth redirect URI",
+                                    tint = if (copiedRedirectUri) NovaEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                         }
                     }
 
-                    Text(
-                        text = "Link your Roblox Creator account and Place ID to direct script mutations and telemetry to your active Roblox Studio session.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    OutlinedTextField(
+                        value = robloxPlaceIdInput,
+                        onValueChange = { robloxPlaceIdInput = it },
+                        label = { Text("Target Place ID (Optional)") },
+                        placeholder = { Text("e.g. 1818") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("roblox_place_id_input"),
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = NovaObsidian,
+                            unfocusedContainerColor = NovaObsidian,
+                        ),
                     )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = robloxUsernameInput,
-                            onValueChange = { robloxUsernameInput = it },
-                            label = { Text("Account Name") },
-                            placeholder = { Text("e.g. ZitroLee") },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("roblox_username_input"),
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = NovaObsidian,
-                                unfocusedContainerColor = NovaObsidian,
-                            ),
-                        )
-                        OutlinedTextField(
-                            value = robloxPlaceIdInput,
-                            onValueChange = { robloxPlaceIdInput = it },
-                            label = { Text("Place ID (Optional)") },
-                            placeholder = { Text("1818") },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("roblox_place_id_input"),
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = NovaObsidian,
-                                unfocusedContainerColor = NovaObsidian,
-                            ),
-                        )
-                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Button(
-                            onClick = { onConnectRoblox(robloxUsernameInput, robloxPlaceIdInput) },
-                            enabled = robloxUsernameInput.isNotBlank() && !isConnectingRoblox,
+                            onClick = { onStartRobloxOAuth(selectedRedirectUri, robloxPlaceIdInput) },
+                            enabled = !isConnectingRoblox,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
-                                .testTag("connect_roblox_button"),
+                                .testTag("authorize_roblox_oauth_button"),
+                            shape = RoundedCornerShape(99.dp),
                         ) {
                             if (isConnectingRoblox) {
                                 CircularProgressIndicator(
@@ -267,9 +354,9 @@ fun StudioConnectScreen(
                                 Spacer(Modifier.width(8.dp))
                                 Text("Connecting...")
                             } else {
-                                Icon(Icons.Rounded.Link, contentDescription = null)
+                                Icon(Icons.Rounded.OpenInNew, contentDescription = null)
                                 Spacer(Modifier.width(6.dp))
-                                Text(if (robloxLink.isConnected) "Update Link" else "Link Account")
+                                Text(if (robloxLink.isConnected) "Re-Authorize Roblox" else "Authorize with Roblox")
                             }
                         }
 
@@ -279,8 +366,92 @@ fun StudioConnectScreen(
                                 modifier = Modifier
                                     .height(48.dp)
                                     .testTag("disconnect_roblox_button"),
+                                shape = RoundedCornerShape(99.dp),
                             ) {
                                 Icon(Icons.Rounded.LinkOff, contentDescription = "Disconnect Roblox account")
+                            }
+                        }
+                    }
+
+                    if (robloxLink.isConnected && robloxLink.universeName.isNotBlank()) {
+                        Text(
+                            text = "Linked Experience: ${robloxLink.universeName} (Place #${robloxLink.placeId})",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = NovaEmerald,
+                        )
+                    }
+
+                    TextButton(
+                        onClick = { showAdvancedRobloxOptions = !showAdvancedRobloxOptions },
+                        modifier = Modifier.testTag("toggle_roblox_fallback_button"),
+                    ) {
+                        Icon(
+                            imageVector = if (showAdvancedRobloxOptions) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Paste Callback URL or Quick Username Lookup")
+                    }
+
+                    if (showAdvancedRobloxOptions) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedTextField(
+                                value = manualCallbackInput,
+                                onValueChange = { manualCallbackInput = it },
+                                label = { Text("Paste Redirect Callback URL or Code") },
+                                placeholder = { Text("novaai://oauth/roblox?code=...") },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("roblox_manual_callback_input"),
+                                singleLine = true,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = NovaObsidian,
+                                    unfocusedContainerColor = NovaObsidian,
+                                ),
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    val value = manualCallbackInput.trim()
+                                    if (value.isNotEmpty()) {
+                                        onCompleteRobloxOAuthCallback(value)
+                                        manualCallbackInput = ""
+                                    }
+                                },
+                                enabled = manualCallbackInput.isNotBlank() && !isConnectingRoblox,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("submit_manual_callback_button"),
+                                shape = RoundedCornerShape(99.dp),
+                            ) {
+                                Text("Complete OAuth from Callback")
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = robloxUsernameInput,
+                                    onValueChange = { robloxUsernameInput = it },
+                                    label = { Text("Username Lookup Fallback") },
+                                    placeholder = { Text("e.g. ZitroLee") },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("roblox_username_input"),
+                                    singleLine = true,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = NovaObsidian,
+                                        unfocusedContainerColor = NovaObsidian,
+                                    ),
+                                )
+                                OutlinedButton(
+                                    onClick = { onConnectRoblox(robloxUsernameInput, robloxPlaceIdInput) },
+                                    enabled = robloxUsernameInput.isNotBlank() && !isConnectingRoblox,
+                                    modifier = Modifier
+                                        .height(56.dp)
+                                        .testTag("connect_roblox_button"),
+                                ) {
+                                    Text("Verify")
+                                }
                             }
                         }
                     }
@@ -292,6 +463,7 @@ fun StudioConnectScreen(
                             .fillMaxWidth()
                             .height(48.dp)
                             .testTag("test_studio_connection_button"),
+                        shape = RoundedCornerShape(99.dp),
                     ) {
                         Icon(Icons.Rounded.Sync, contentDescription = null)
                         Spacer(Modifier.width(8.dp))

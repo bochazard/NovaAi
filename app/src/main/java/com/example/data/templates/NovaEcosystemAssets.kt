@@ -79,10 +79,14 @@ local executionHistory: { string } = {}
 -- Allowed Instance classes for safe creation
 local ALLOWED_CLASSES: { [string]: boolean } = {
     Folder = true, Model = true, Part = true, WedgePart = true,
-    MeshPart = true, SpawnLocation = true, Script = true,
+    CornerWedgePart = true, MeshPart = true, SpawnLocation = true,
+    Seat = true, TrussPart = true, Script = true,
     LocalScript = true, ModuleScript = true, RemoteEvent = true,
     RemoteFunction = true, ProximityPrompt = true, ClickDetector = true,
-    Attachment = true, ScreenGui = true, Frame = true, TextButton = true,
+    Attachment = true, PointLight = true, SpotLight = true,
+    SurfaceLight = true, SurfaceGui = true, BillboardGui = true,
+    Decal = true, Texture = true, ParticleEmitter = true,
+    Highlight = true, ScreenGui = true, Frame = true, TextButton = true,
     TextLabel = true, TextBox = true, ScrollingFrame = true,
     ImageLabel = true, ImageButton = true, UIListLayout = true,
     UIGridLayout = true, UICorner = true, UIStroke = true,

@@ -127,7 +127,7 @@ jobs:
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk NOVA-AI.apk
           VERSION_NAME="$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"(.*)".*/\1/')"
-          if [ -z "$VERSION_NAME" ]; then VERSION_NAME="1.1.7"; fi
+          if [ -z "$VERSION_NAME" ]; then VERSION_NAME="1.1.9"; fi
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub Release

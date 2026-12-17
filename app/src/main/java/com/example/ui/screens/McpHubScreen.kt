@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -16,22 +17,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,24 +46,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.DEFAULT_NOVA_BACKEND_URL
-import com.example.data.model.McpToolSpec
 import com.example.data.model.NovaProject
-import com.example.data.remote.NovaDispatchResult
-import com.example.data.templates.NovaEcosystemAssets
+import com.example.data.remote.RobloxAccountLink
+import com.example.ui.BackendState
 import com.example.ui.UiState
-import com.example.ui.components.DestructiveConfirmationDialog
-import com.example.ui.components.NovaCodeViewer
+import com.example.ui.components.NovaRichMarkdownContent
 import com.example.ui.components.NovaStatusBadge
 import com.example.ui.theme.NovaAbyss
+import com.example.ui.theme.NovaAmber
 import com.example.ui.theme.NovaCyanAccent
 import com.example.ui.theme.NovaEmerald
 import com.example.ui.theme.NovaObsidian
 import com.example.ui.theme.NovaOutline
-import com.example.ui.theme.NovaRoseError
 import com.example.ui.theme.NovaSurface
 import com.example.ui.theme.NovaSurfaceElevated
 import com.example.ui.theme.NovaVioletBright
@@ -66,30 +73,19 @@ import com.example.ui.theme.NovaVioletBright
 @Composable
 fun McpHubScreen(
     activeProject: NovaProject?,
-    mcpDispatchState: UiState<NovaDispatchResult>?,
-    onDispatchTool: (toolName: String, argsJson: String) -> Unit,
+    backendState: BackendState,
+    robloxLink: RobloxAccountLink = RobloxAccountLink(),
+    studioAnalysisState: UiState<String>?,
+    onConnectPlugin: (endpointUrl: String) -> Unit,
+    onAnalyzeOperations: () -> Unit,
 ) {
-    val tools = NovaEcosystemAssets.mcpTools
-    var selectedTool by remember { mutableStateOf(tools.first()) }
-    var argsJson by remember { mutableStateOf(tools.first().samplePayloadJson) }
-    var showDestructiveConfirm by remember { mutableStateOf(false) }
-
-    val backendUrl = activeProject?.backendUrl?.ifBlank { DEFAULT_NOVA_BACKEND_URL } ?: DEFAULT_NOVA_BACKEND_URL
-    val mcpServerCode = remember(backendUrl) { NovaEcosystemAssets.mcpServerSource(backendUrl) }
-    val mcpClientJson = remember(backendUrl) { NovaEcosystemAssets.mcpClientConfigJson(backendUrl) }
-
-    if (showDestructiveConfirm) {
-        DestructiveConfirmationDialog(
-            title = "Confirm Destructive MCP Call",
-            description = "The MCP tool '${selectedTool.name}' modifies or deletes project instances. Proceed with dispatch to NOVA Engine?",
-            confirmLabel = "Dispatch MCP Tool",
-            onConfirm = {
-                showDestructiveConfirm = false
-                onDispatchTool(selectedTool.name, argsJson)
-            },
-            onDismiss = { showDestructiveConfirm = false },
-        )
+    val savedUrl = activeProject?.backendUrl?.ifBlank { DEFAULT_NOVA_BACKEND_URL } ?: DEFAULT_NOVA_BACKEND_URL
+    var endpointInput by remember(activeProject?.id, savedUrl) {
+        mutableStateOf(savedUrl)
     }
+    val clipboard = LocalClipboardManager.current
+    val isConnectingOrAnalyzing = backendState.isRefreshing || studioAnalysisState is UiState.Loading
+    val manifestReachable = backendState.manifest?.reachable == true
 
     LazyColumn(
         modifier = Modifier
@@ -98,38 +94,118 @@ fun McpHubScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        // Connect Plugin Header + MCP Endpoint Binding
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = NovaSurface),
-                border = BorderStroke(1.dp, NovaOutline),
+                border = BorderStroke(
+                    1.dp,
+                    if (manifestReachable) NovaEmerald.copy(alpha = 0.5f) else NovaOutline,
+                ),
                 shape = MaterialTheme.shapes.large,
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Hub, contentDescription = null, tint = NovaEmerald)
-                            Spacer(Modifier.width(8.dp))
-                            Text("NOVA MCP Hub", style = MaterialTheme.typography.headlineSmall)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = if (manifestReachable) NovaEmerald.copy(alpha = 0.18f) else NovaSurfaceElevated,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (manifestReachable) NovaEmerald else NovaVioletBright.copy(alpha = 0.4f),
+                                ),
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Hub,
+                                        contentDescription = "Connect MCP Plugin",
+                                        tint = if (manifestReachable) NovaEmerald else NovaVioletBright,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                            Column {
+                                Text(
+                                    text = "Connect Plugin",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = if (manifestReachable) "Plugin Linked • AI Operations Ready" else "Place an MCP Endpoint to Connect",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (manifestReachable) NovaEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
-                        NovaStatusBadge("mcp/2025-03", NovaEmerald)
+                        NovaStatusBadge(
+                            label = if (manifestReachable) "Connected" else "Standby",
+                            dotColor = if (manifestReachable) NovaEmerald else NovaAmber,
+                        )
                     }
+
                     Text(
-                        text = "Official Model Context Protocol bridge for non-Roblox tasks (codebases, APIs, verification, and read-only telemetry). Roblox Studio connections & edits run exclusively via NOVA CONNECT Plugin.",
+                        text = "Enter your HTTPS MCP endpoint below and tap Connect Plugin. NOVA AI will verify the bridge, inspect Roblox Studio telemetry and queued operations, and automatically run a full AI operations analysis.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+
+                    OutlinedTextField(
+                        value = endpointInput,
+                        onValueChange = { endpointInput = it },
+                        label = { Text("MCP Endpoint URL") },
+                        placeholder = { Text(DEFAULT_NOVA_BACKEND_URL) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("mcp_endpoint_input"),
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = NovaVioletBright,
+                            unfocusedBorderColor = NovaOutline,
+                            focusedContainerColor = NovaObsidian,
+                            unfocusedContainerColor = NovaObsidian,
+                        ),
+                    )
+
+                    Button(
+                        onClick = { onConnectPlugin(endpointInput.trim()) },
+                        enabled = endpointInput.isNotBlank() && !isConnectingOrAnalyzing,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("connect_mcp_plugin_button"),
+                        shape = RoundedCornerShape(99.dp),
+                    ) {
+                        if (isConnectingOrAnalyzing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                strokeWidth = 2.dp,
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text("Connecting & Analyzing Operations...", fontWeight = FontWeight.SemiBold)
+                        } else {
+                            Icon(Icons.Rounded.Link, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Connect Plugin & Analyze Operations", fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             }
         }
 
-        // Tool Registry & Interactive Dispatcher
+        // Live Connected Plugin & Queue Snapshot
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = NovaSurface),
@@ -140,81 +216,178 @@ fun McpHubScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("Authorized MCP Tool Dispatcher", style = MaterialTheme.typography.titleLarge)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Connected Operations Telemetry",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        IconButton(
+                            onClick = onAnalyzeOperations,
+                            enabled = !isConnectingOrAnalyzing,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("reanalyze_mcp_operations_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Re-analyze connected operations",
+                            )
+                        }
+                    }
 
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        tools.forEach { tool ->
-                            FilterChip(
-                                selected = selectedTool.name == tool.name,
-                                onClick = {
-                                    selectedTool = tool
-                                    argsJson = tool.samplePayloadJson
-                                },
-                                label = { Text(tool.name) },
-                                modifier = Modifier.testTag("mcp_tool_${tool.name}"),
-                            )
-                        }
-                    }
-
-                    McpToolDetailBanner(selectedTool)
-
-                    OutlinedTextField(
-                        value = argsJson,
-                        onValueChange = { argsJson = it },
-                        label = { Text("JSON Arguments") },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("mcp_args_input"),
-                        minLines = 3,
-                        maxLines = 7,
-                        textStyle = MaterialTheme.typography.labelMedium,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = NovaObsidian,
-                            unfocusedContainerColor = NovaObsidian,
-                        ),
-                    )
-
-                    Button(
-                        onClick = {
-                            if (selectedTool.destructive) {
-                                showDestructiveConfirm = true
+                        val manifest = backendState.manifest
+                        NovaStatusBadge(
+                            label = if (manifest?.reachable == true) {
+                                "${manifest.engine} v${manifest.version}"
                             } else {
-                                onDispatchTool(selectedTool.name, argsJson)
-                            }
-                        },
-                        enabled = mcpDispatchState !is UiState.Loading,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("execute_mcp_tool_button"),
-                    ) {
-                        if (mcpDispatchState is UiState.Loading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                strokeWidth = 2.dp,
+                                "Endpoint Unverified"
+                            },
+                            dotColor = if (manifest?.reachable == true) NovaEmerald else NovaAmber,
+                        )
+                        val studioStatus = backendState.status
+                        NovaStatusBadge(
+                            label = if (studioStatus?.connected == true) {
+                                "Studio: ${studioStatus.placeName}"
+                            } else {
+                                "Studio Polling Idle"
+                            },
+                            dotColor = if (studioStatus?.connected == true) NovaCyanAccent else NovaAmber,
+                        )
+                        NovaStatusBadge(
+                            label = "Queue: ${backendState.pullResult?.operationsCount ?: 0}",
+                            dotColor = NovaVioletBright,
+                        )
+                        if (robloxLink.isConnected) {
+                            NovaStatusBadge(
+                                label = "Roblox: @${robloxLink.username}",
+                                dotColor = NovaEmerald,
                             )
-                            Spacer(Modifier.width(8.dp))
-                            Text("Dispatching MCP Call...")
-                        } else {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Execute MCP Tool")
                         }
                     }
 
-                    when (mcpDispatchState) {
-                        is UiState.Success -> {
-                            val res = mcpDispatchState.data
-                            NovaCodeViewer(
-                                title = "MCP Response (HTTP ${res.httpCode})",
-                                language = "json",
-                                code = res.rawJson,
-                                copyTag = "copy_mcp_response",
+                    val pendingOps = backendState.pullResult?.operationsSummary.orEmpty()
+                    if (pendingOps.isNotEmpty()) {
+                        Surface(
+                            color = NovaObsidian,
+                            shape = MaterialTheme.shapes.medium,
+                            border = BorderStroke(1.dp, NovaOutline),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = "Pending Studio Operations (${pendingOps.size})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = NovaCyanAccent,
+                                )
+                                pendingOps.forEachIndexed { idx, summary ->
+                                    Text(
+                                        text = "${idx + 1}. $summary",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (backendState.error != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = MaterialTheme.shapes.small,
+                        ) {
+                            Text(
+                                text = backendState.error,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(12.dp),
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        // AI Operations Analysis Card
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = NovaSurfaceElevated),
+                border = BorderStroke(1.dp, NovaVioletBright.copy(alpha = 0.35f)),
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.testTag("mcp_ai_analysis_card"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = NovaVioletBright,
+                            )
+                            Text(
+                                text = "NOVA AI Operations Analysis",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        if (studioAnalysisState is UiState.Success) {
+                            IconButton(
+                                onClick = { clipboard.setText(AnnotatedString(studioAnalysisState.data)) },
+                                modifier = Modifier.minimumInteractiveComponentSize(),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = "Copy AI analysis report",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    when (studioAnalysisState) {
+                        is UiState.Loading -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.padding(vertical = 8.dp),
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    color = NovaVioletBright,
+                                    strokeWidth = 2.dp,
+                                )
+                                Text(
+                                    text = "Inspecting endpoint, Studio bridge health, queued operations, and routing invariants...",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        is UiState.Success -> {
+                            NovaRichMarkdownContent(content = studioAnalysisState.data)
                         }
                         is UiState.Error -> {
                             Surface(
@@ -222,91 +395,35 @@ fun McpHubScreen(
                                 shape = MaterialTheme.shapes.small,
                             ) {
                                 Text(
-                                    text = mcpDispatchState.message,
+                                    text = studioAnalysisState.message,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onErrorContainer,
                                     modifier = Modifier.padding(12.dp),
                                 )
                             }
                         }
-                        else -> Unit
+                        null -> {
+                            Text(
+                                text = "Connect an MCP endpoint above to automatically inspect and analyze all operations across NOVA CONNECT and Roblox Studio.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            OutlinedButton(
+                                onClick = onAnalyzeOperations,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("analyze_current_ops_button"),
+                                shape = RoundedCornerShape(99.dp),
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Analyze Connected Operations")
+                            }
+                        }
                     }
                 }
             }
-        }
-
-        // Client Setup & Server Source
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = NovaSurfaceElevated),
-                border = BorderStroke(1.dp, NovaCyanAccent.copy(alpha = 0.35f)),
-                shape = MaterialTheme.shapes.large,
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Terminal, contentDescription = null, tint = NovaCyanAccent)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "External Client Setup (Claude / Cursor / VS Code)",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    Text(
-                        text = "Install '@modelcontextprotocol/sdk', save nova-mcp-server.mjs locally, and add this configuration block to your MCP client settings:",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    NovaCodeViewer(
-                        title = "mcp-client-config.json",
-                        language = "json",
-                        code = mcpClientJson,
-                        copyTag = "copy_mcp_config",
-                    )
-                    NovaCodeViewer(
-                        title = "nova-mcp-server.mjs",
-                        language = "javascript",
-                        code = mcpServerCode,
-                        copyTag = "copy_mcp_server_js",
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun McpToolDetailBanner(tool: McpToolSpec) {
-    Surface(
-        color = NovaSurfaceElevated,
-        shape = MaterialTheme.shapes.small,
-        border = BorderStroke(1.dp, NovaOutline),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(tool.category, style = MaterialTheme.typography.labelSmall, color = NovaVioletBright)
-                if (tool.destructive) {
-                    NovaStatusBadge("Requires Confirmation", NovaRoseError)
-                }
-            }
-            Text(tool.description, style = MaterialTheme.typography.bodySmall)
-            Text(
-                text = "Params: ${tool.requiredParams.joinToString(", ")}",
-                style = MaterialTheme.typography.labelSmall,
-                color = NovaCyanAccent,
-            )
         }
     }
 }

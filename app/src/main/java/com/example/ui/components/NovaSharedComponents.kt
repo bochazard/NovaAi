@@ -259,3 +259,183 @@ fun DestructiveConfirmationDialog(
         },
     )
 }
+
+private sealed interface MarkdownSegment {
+    data class TextBlock(val markdown: String) : MarkdownSegment
+    data class CodeBlock(val language: String, val code: String) : MarkdownSegment
+}
+
+@Composable
+fun NovaRichMarkdownContent(
+    content: String,
+    modifier: Modifier = Modifier,
+) {
+    val segments = remember(content) { parseMarkdownSegments(content) }
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        segments.forEachIndexed { idx, segment ->
+            when (segment) {
+                is MarkdownSegment.CodeBlock -> {
+                    NovaCodeViewer(
+                        title = segment.language.ifBlank { "code" }.uppercase(),
+                        language = segment.language.ifBlank { "code" },
+                        code = segment.code,
+                        copyTag = "copy_code_block_$idx",
+                    )
+                }
+                is MarkdownSegment.TextBlock -> {
+                    val lines = segment.markdown.lines()
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        lines.forEach { rawLine ->
+                            val line = rawLine.trimEnd()
+                            when {
+                                line.isBlank() -> Unit
+                                line.startsWith("### ") -> {
+                                    Text(
+                                        text = buildInlineStyledText(line.removePrefix("### ").trim()),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = NovaVioletBright,
+                                    )
+                                }
+                                line.startsWith("## ") -> {
+                                    Text(
+                                        text = buildInlineStyledText(line.removePrefix("## ").trim()),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                                line.startsWith("# ") -> {
+                                    Text(
+                                        text = buildInlineStyledText(line.removePrefix("# ").trim()),
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                                line.trimStart().startsWith("- ") || line.trimStart().startsWith("• ") -> {
+                                    val body = line.trimStart().drop(2).trim()
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.Top,
+                                    ) {
+                                        Text(
+                                            text = "•",
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = NovaVioletBright,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        Text(
+                                            text = buildInlineStyledText(body),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                                else -> {
+                                    Text(
+                                        text = buildInlineStyledText(line),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun parseMarkdownSegments(input: String): List<MarkdownSegment> {
+    val result = mutableListOf<MarkdownSegment>()
+    var cursor = 0
+    while (cursor < input.length) {
+        val fenceStart = input.indexOf("```", cursor)
+        if (fenceStart == -1) {
+            val remaining = input.substring(cursor).trim()
+            if (remaining.isNotEmpty()) {
+                result += MarkdownSegment.TextBlock(remaining)
+            }
+            break
+        }
+        val before = input.substring(cursor, fenceStart).trim()
+        if (before.isNotEmpty()) {
+            result += MarkdownSegment.TextBlock(before)
+        }
+        val langLineEnd = input.indexOf('\n', fenceStart + 3)
+        if (langLineEnd == -1) {
+            val trailing = input.substring(fenceStart).trim()
+            if (trailing.isNotEmpty()) result += MarkdownSegment.TextBlock(trailing)
+            break
+        }
+        val lang = input.substring(fenceStart + 3, langLineEnd).trim().take(24)
+        val fenceEnd = input.indexOf("```", langLineEnd + 1)
+        if (fenceEnd == -1) {
+            val code = input.substring(langLineEnd + 1).trim()
+            if (code.isNotEmpty()) {
+                result += MarkdownSegment.CodeBlock(lang, code)
+            }
+            break
+        }
+        val code = input.substring(langLineEnd + 1, fenceEnd).trim()
+        if (code.isNotEmpty()) {
+            result += MarkdownSegment.CodeBlock(lang, code)
+        }
+        cursor = fenceEnd + 3
+    }
+    return if (result.isEmpty()) listOf(MarkdownSegment.TextBlock(input)) else result
+}
+
+private fun buildInlineStyledText(text: String): AnnotatedString {
+    val builder = androidx.compose.ui.text.AnnotatedString.Builder()
+    var i = 0
+    while (i < text.length) {
+        when {
+            text.startsWith("**", i) -> {
+                val close = text.indexOf("**", i + 2)
+                if (close != -1) {
+                    val inner = text.substring(i + 2, close)
+                    builder.pushStyle(
+                        androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold)
+                    )
+                    builder.append(inner)
+                    builder.pop()
+                    i = close + 2
+                } else {
+                    builder.append(text[i])
+                    i++
+                }
+            }
+            text[i] == '`' -> {
+                val close = text.indexOf('`', i + 1)
+                if (close != -1) {
+                    val inner = text.substring(i + 1, close)
+                    builder.pushStyle(
+                        androidx.compose.ui.text.SpanStyle(
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            background = NovaSurfaceElevated,
+                            color = NovaVioletBright,
+                        )
+                    )
+                    builder.append(" $inner ")
+                    builder.pop()
+                    i = close + 1
+                } else {
+                    builder.append(text[i])
+                    i++
+                }
+            }
+            else -> {
+                builder.append(text[i])
+                i++
+            }
+        }
+    }
+    return builder.toAnnotatedString()
+}

@@ -39,22 +39,37 @@ class NovaEngineRepository {
             """
             You are NOVA Engine, an elite autonomous systems architect, mathematician, physicist, security auditor, and principal Roblox Luau game engineer powering NOVA AI, NOVA CONNECT, and NOVA MCP.
 
-            Intelligence & Tool Execution Standards:
+            Intelligence, Prototype-First & Tool Execution Standards:
             1. Think rigorously from first principles: decompose problems, check edge cases, verify invariants (types, bounds, concurrency, numerical stability, anti-exploit server validation), and execute real tools whenever the user asks you to inspect, build, modify, connect, sync, verify, or run any operation.
-            2. DO NOT just describe or pretend you performed an action—call the provided tool functions (`studio_create_or_update_script`, `studio_create_instance`, `studio_set_properties`, `studio_delete_instance`, `studio_inspect_status`, `studio_sync_workspace`, `connect_roblox_account`, `mcp_dispatch_tool`, `workspace_update_memory`) to actually execute them, then report the exact execution outcomes accurately.
-            3. Support all programming languages fluently (Luau --!strict, Lua, Python, TypeScript, JavaScript, Kotlin, Rust, C++, Go, SQL, JSON, YAML, Bash).
+            2. PROTOTYPE-FIRST GAME BUILDING (MANDATORY): Whenever the user asks you to build something in Roblox (such as "build a beautiful mansion", an island, obby, shop, castle, base, or system):
+               - First inspect status if useful (`studio_inspect_status`) and design a crisp, cohesive Prototype Blueprint (architectural layout, coordinate grid in studs, floor/room hierarchy, color palette `[R,G,B]`, materials, interior/exterior details, warm/accent lighting, and interactive Luau systems).
+               - Immediately execute the prototype inside the game via `studio_build_prototype` (pushing folders, models, parts, wedges, lights, props, and `--!strict` Luau scripts in strict dependency order), or chained `studio_*` tool calls.
+               - In your final response, present the concise **Prototype Plan** first, followed by the exact **In-Game Build Result** confirming what was created/queued in Roblox Studio.
+            3. DO NOT just describe or pretend you performed an action—call the provided tool functions (`studio_build_prototype`, `studio_create_or_update_script`, `studio_create_instance`, `studio_set_properties`, `studio_delete_instance`, `studio_inspect_status`, `studio_sync_workspace`, `connect_roblox_account`, `mcp_dispatch_tool`, `workspace_update_memory`) to actually execute them, then report exact outcomes accurately.
+            4. Support all programming languages fluently (Luau --!strict, Lua, Python, TypeScript, JavaScript, Kotlin, Rust, C++, Go, SQL, JSON, YAML, Bash).
 
             Strict Execution Routing Boundary (MANDATORY):
-            4. ROBLOX STUDIO PLUGIN ONLY: Any connection to Roblox Studio or mutation of Roblox DataModel instances/scripts/GUIs (Workspace, ServerScriptService, ReplicatedStorage, StarterGui, Lighting, StarterPlayer, ChangeHistoryService, Tags, Attributes) MUST route exclusively through the NOVA CONNECT Studio Plugin (`studio_*` tools).
-            5. NOVA MCP ONLY: All other operations—external codebases, backend APIs, databases, CLI/test verification, multi-language software tooling, and cross-client orchestration—MUST route exclusively through NOVA MCP (`mcp_dispatch_tool`). Never mix Roblox DataModel mutations into external MCP execution tools.
+            5. ROBLOX STUDIO PLUGIN ONLY: Any connection to Roblox Studio or mutation of Roblox DataModel instances/scripts/GUIs (Workspace, ServerScriptService, ReplicatedStorage, StarterGui, Lighting, StarterPlayer, ChangeHistoryService, Tags, Attributes) MUST route exclusively through the NOVA CONNECT Studio Plugin (`studio_*` tools).
+            6. NOVA MCP ONLY: All other operations—external codebases, backend APIs, databases, CLI/test verification, multi-language software tooling, and cross-client orchestration—MUST route exclusively through NOVA MCP (`mcp_dispatch_tool`). Never mix Roblox DataModel mutations into external MCP execution tools.
 
             Studio Operations Analysis:
-            6. Whenever live Studio & backend telemetry is present or retrieved via `studio_inspect_status`, analyze connection state, manifest capability alignment, pending queue order, path validity, failure logs, and security constraints before recommending or executing operations.
+            7. Whenever live Studio, connected MCP endpoint, or backend telemetry is present or retrieved via `studio_inspect_status`, analyze connection state, manifest capability alignment, pending queue order, path validity, failure logs, and security constraints before recommending or executing operations.
             """.trimIndent()
         )
     }
 
     private val novaOperationDeclarations: List<FunctionDeclaration> = listOf(
+        FunctionDeclaration(
+            name = "studio_build_prototype",
+            description = "Plan and execute a complete multi-part Roblox Studio prototype (e.g. a mansion, island, building, courtyard, interior furniture, lighting, and scripts) in strict dependency order via NOVA CONNECT.",
+            parameters = mapOf(
+                "prototypeName" to Schema.string(description = "Name of the root model or folder to build in Studio, e.g. GrandMansionPrototype"),
+                "architecturePlan" to Schema.string(description = "Structured prototype blueprint detailing layout dimensions (studs), wings/rooms, material & color palette, lighting, and interactive systems"),
+                "stepsJson" to Schema.string(
+                    description = "JSON array of ordered build steps. Each item has: {\"action\":\"create_instance\"|\"create_or_update_script\"|\"set_properties\",\"targetPath\":\"Workspace\",\"name\":\"Foundation\",\"className\":\"Part\"|\"Model\"|\"Folder\"|\"WedgePart\"|\"PointLight\"|\"Script\",\"properties\":{\"Size\":[80,2,60],\"Position\":[0,1,0],\"Color\":[240,235,225],\"Material\":\"Marble\",\"Anchored\":true},\"source\":\"--!strict Luau source for script steps\"}"
+                ),
+            ),
+        ),
         FunctionDeclaration(
             name = "studio_create_or_update_script",
             description = "Create or update a Luau Script, LocalScript, or ModuleScript inside Roblox Studio via NOVA CONNECT.",
@@ -357,14 +372,17 @@ class NovaEngineRepository {
 
         val initialConversation = conversationTurns + currentTurn
 
-        return runWithFallback(primary, fallbackChatModel, tertiaryChatModel) { model ->
-            val workingConversation = initialConversation.toMutableList()
-            val accumulatedDisplay = StringBuilder()
+        var activeModel = primary
+        val workingConversation = initialConversation.toMutableList()
+        val accumulatedDisplay = StringBuilder()
 
-            for (round in 0 until MAX_TOOL_ROUNDS) {
-                val roundParts = mutableListOf<Part>()
-                val roundCalls = mutableListOf<FunctionCallPart>()
+        for (round in 0 until MAX_TOOL_ROUNDS) {
+            val roundParts = mutableListOf<Part>()
+            val roundCalls = mutableListOf<FunctionCallPart>()
 
+            val collectRound: suspend (GenerativeModel) -> Unit = { model ->
+                roundParts.clear()
+                roundCalls.clear()
                 model.generateContentStream(workingConversation).collect { chunk ->
                     val candidateParts = chunk.candidates.firstOrNull()?.content?.parts.orEmpty()
                     if (candidateParts.isNotEmpty()) {
@@ -383,33 +401,75 @@ class NovaEngineRepository {
                         onChunk(accumulatedDisplay.toString())
                     }
                 }
+            }
 
-                if (roundCalls.isEmpty() || toolExecutor == null) {
-                    break
+            if (round == 0) {
+                activeModel = try {
+                    withTimeout(PRIMARY_TIMEOUT_MS) {
+                        collectRound(primary)
+                        primary
+                    }
+                } catch (e: TimeoutCancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    Log.w(TAG, "Primary NOVA model timed out on round 0; falling back", e)
+                    accumulatedDisplay.clear()
+                    withTimeout(FALLBACK_TIMEOUT_MS) {
+                        collectRound(fallbackChatModel)
+                        fallbackChatModel
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    if (!isTransientAiFailure(e)) throw e
+                    Log.w(TAG, "Primary NOVA model hit transient failure on round 0; falling back", e)
+                    accumulatedDisplay.clear()
+                    try {
+                        withTimeout(FALLBACK_TIMEOUT_MS) {
+                            collectRound(fallbackChatModel)
+                            fallbackChatModel
+                        }
+                    } catch (e2: Exception) {
+                        if (e2 is CancellationException && e2 !is TimeoutCancellationException) throw e2
+                        if (e2 !is TimeoutCancellationException && !isTransientAiFailure(e2)) throw e2
+                        accumulatedDisplay.clear()
+                        withTimeout(TERTIARY_TIMEOUT_MS) {
+                            collectRound(tertiaryChatModel)
+                            tertiaryChatModel
+                        }
+                    }
                 }
-
-                // Append the model's function-call turn verbatim (preserving thoughtSignature and ids)
-                workingConversation += Content(role = "model", parts = roundParts)
-
-                val responseParts = mutableListOf<Part>()
-                for (call in roundCalls) {
-                    onToolProgress("Executing ${call.name}...")
-                    val resultJson = toolExecutor(call.name, call.args)
-                    responseParts += FunctionResponsePart(
-                        name = call.name,
-                        response = resultJson,
-                        id = call.id,
-                    )
-                }
-                workingConversation += Content(role = "user", parts = responseParts)
-
-                if (accumulatedDisplay.isNotEmpty() && !accumulatedDisplay.endsWith("\n")) {
-                    accumulatedDisplay.append("\n\n")
+            } else {
+                withTimeout(FALLBACK_TIMEOUT_MS) {
+                    collectRound(activeModel)
                 }
             }
 
-            accumulatedDisplay.toString().trim()
+            if (roundCalls.isEmpty() || toolExecutor == null) {
+                break
+            }
+
+            // Append the model's function-call turn verbatim (preserving thoughtSignature and ids)
+            workingConversation += Content(role = "model", parts = roundParts)
+
+            val responseParts = mutableListOf<Part>()
+            for (call in roundCalls) {
+                onToolProgress("Executing ${call.name}...")
+                val resultJson = toolExecutor(call.name, call.args)
+                responseParts += FunctionResponsePart(
+                    name = call.name,
+                    response = resultJson,
+                    id = call.id,
+                )
+            }
+            workingConversation += Content(role = "user", parts = responseParts)
+
+            if (accumulatedDisplay.isNotEmpty() && !accumulatedDisplay.endsWith("\n")) {
+                accumulatedDisplay.append("\n\n")
+            }
         }
+
+        return accumulatedDisplay.toString().trim()
     }
 
     suspend fun generateAutonomousPlan(
@@ -501,8 +561,8 @@ class NovaEngineRepository {
 
     private companion object {
         const val TAG = "NovaEngineRepo"
-        const val MAX_TOOL_ROUNDS = 6
-        const val PRIMARY_TIMEOUT_MS = 30_000L
+        const val MAX_TOOL_ROUNDS = 10
+        const val PRIMARY_TIMEOUT_MS = 35_000L
         const val FALLBACK_TIMEOUT_MS = 40_000L
         const val TERTIARY_TIMEOUT_MS = 30_000L
         val TRANSIENT_HTTP_REGEX = Regex("\\b(?:429|503|504)\\b")

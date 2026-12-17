@@ -1,5 +1,7 @@
 package com.example
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -92,6 +94,7 @@ import com.example.data.ai.NovaEngineRepository
 import com.example.data.firestore.NovaWorkspaceRepository
 import com.example.data.remote.NovaBackendRepository
 import com.example.data.remote.RobloxConnectionStore
+import com.example.data.remote.RobloxOAuthHelper
 import com.example.security.configureAppCheck
 import com.example.ui.NovaEcosystemViewModel
 import com.example.ui.UiState
@@ -113,6 +116,9 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 private const val ROUTE_ENGINE = "nova_engine"
@@ -145,7 +151,7 @@ private val novaDestinations = listOf(
     ),
     NovaNavDestination(
         route = ROUTE_MCP,
-        label = "NOVA MCP Hub",
+        label = "Connect Plugin",
         selectedIcon = Icons.Rounded.Hub,
         unselectedIcon = Icons.Outlined.Hub,
         testTag = "nav_mcp",
@@ -160,23 +166,47 @@ private val novaDestinations = listOf(
 )
 
 class MainActivity : ComponentActivity() {
+    private val _pendingOAuthUri = MutableStateFlow<Uri?>(null)
+    private val pendingOAuthUri: StateFlow<Uri?> = _pendingOAuthUri.asStateFlow()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
         // STEP 1: Configure App Check with launch intent before setContent, ViewModels, or Firebase calls
         configureAppCheck(this, intent)
+        captureIncomingOAuthUri(intent)
 
         setContent {
             NovaAiTheme {
-                AppContent()
+                val oauthCallbackUri by pendingOAuthUri.collectAsStateWithLifecycle()
+                AppContent(
+                    pendingOAuthUri = oauthCallbackUri,
+                    onConsumePendingOAuth = { _pendingOAuthUri.value = null },
+                )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureIncomingOAuthUri(intent)
+    }
+
+    private fun captureIncomingOAuthUri(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (RobloxOAuthHelper.isRobloxOAuthCallbackUri(data)) {
+            _pendingOAuthUri.value = data
         }
     }
 }
 
 @Composable
-fun AppContent() {
+fun AppContent(
+    pendingOAuthUri: Uri? = null,
+    onConsumePendingOAuth: () -> Unit = {},
+) {
     val context = LocalContext.current
     val firebaseReady = remember(context) { FirebaseApp.getApps(context).isNotEmpty() }
     var currentUser by remember(firebaseReady) {
@@ -203,6 +233,8 @@ fun AppContent() {
                 currentUserId = user.uid,
                 userEmail = user.email.orEmpty(),
                 firebaseReady = true,
+                pendingOAuthUri = pendingOAuthUri,
+                onConsumePendingOAuth = onConsumePendingOAuth,
                 onExitSession = {},
             )
         }
@@ -211,6 +243,8 @@ fun AppContent() {
             currentUserId = "standalone_operator",
             userEmail = "Backend Mode (No Firebase Config)",
             firebaseReady = false,
+            pendingOAuthUri = pendingOAuthUri,
+            onConsumePendingOAuth = onConsumePendingOAuth,
             onExitSession = { standaloneEntered = false },
         )
     } else {
@@ -232,6 +266,8 @@ private fun NovaAuthenticatedShell(
     currentUserId: String,
     userEmail: String,
     firebaseReady: Boolean,
+    pendingOAuthUri: Uri?,
+    onConsumePendingOAuth: () -> Unit,
     onExitSession: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -279,7 +315,6 @@ private fun NovaAuthenticatedShell(
     val streamState by viewModel.engineStreamState.collectAsStateWithLifecycle()
     val planState by viewModel.planState.collectAsStateWithLifecycle()
     val backendState by viewModel.backendState.collectAsStateWithLifecycle()
-    val mcpDispatchState by viewModel.mcpDispatchState.collectAsStateWithLifecycle()
     val studioAnalysisState by viewModel.studioAnalysisState.collectAsStateWithLifecycle()
     val robloxLink by viewModel.robloxLink.collectAsStateWithLifecycle()
     val isConnectingRoblox by viewModel.isConnectingRoblox.collectAsStateWithLifecycle()
@@ -288,6 +323,12 @@ private fun NovaAuthenticatedShell(
 
     val projectsList = (projectsState as? UiState.Success)?.data.orEmpty()
     val activeProject = projectsList.firstOrNull { it.id == selectedProjectId } ?: projectsList.firstOrNull()
+
+    LaunchedEffect(pendingOAuthUri) {
+        val uri = pendingOAuthUri ?: return@LaunchedEffect
+        viewModel.handleRobloxOAuthCallback(uri.toString())
+        onConsumePendingOAuth()
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(bannerFeedback) {
@@ -355,7 +396,7 @@ private fun NovaAuthenticatedShell(
                                 Text(
                                     text = when (currentRoute) {
                                         ROUTE_STUDIO -> "Roblox Connect"
-                                        ROUTE_MCP -> "NOVA MCP"
+                                        ROUTE_MCP -> "Connect Plugin"
                                         ROUTE_WORKSPACE -> "Workspace"
                                         else -> "NOVA"
                                     },
@@ -476,6 +517,20 @@ private fun NovaAuthenticatedShell(
                                     onRefreshTelemetry = viewModel::refreshBackendTelemetry,
                                     onSyncWorkspace = viewModel::syncWorkspaceToBackend,
                                     onAnalyzeStudioOps = viewModel::analyzeAllStudioOperations,
+                                    onStartRobloxOAuth = { redirectUri, placeIdHint ->
+                                        val authUri = viewModel.startRobloxOAuthFlow(
+                                            redirectUri = redirectUri,
+                                            placeIdHint = placeIdHint,
+                                        )
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, authUri))
+                                        }.onFailure {
+                                            viewModel.handleRobloxOAuthCallback(
+                                                "error=browser_unavailable&error_description=Unable to open system browser for Roblox OAuth."
+                                            )
+                                        }
+                                    },
+                                    onCompleteRobloxOAuthCallback = viewModel::handleRobloxOAuthCallback,
                                     onConnectRoblox = viewModel::connectRobloxAccount,
                                     onDisconnectRoblox = viewModel::disconnectRobloxAccount,
                                     onTestStudioConnection = viewModel::testAndConnectStudioBridge,
@@ -486,8 +541,11 @@ private fun NovaAuthenticatedShell(
                             composable(ROUTE_MCP) {
                                 McpHubScreen(
                                     activeProject = activeProject,
-                                    mcpDispatchState = mcpDispatchState,
-                                    onDispatchTool = viewModel::dispatchMcpTool,
+                                    backendState = backendState,
+                                    robloxLink = robloxLink,
+                                    studioAnalysisState = studioAnalysisState,
+                                    onConnectPlugin = viewModel::connectMcpEndpointAndAnalyze,
+                                    onAnalyzeOperations = viewModel::analyzeAllStudioOperations,
                                 )
                             }
                             composable(ROUTE_WORKSPACE) {

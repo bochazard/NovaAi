@@ -22,8 +22,10 @@ import com.example.data.remote.NovaManifestInfo
 import com.example.data.remote.NovaPluginStatusInfo
 import com.example.data.remote.NovaPullResult
 import com.example.data.remote.NovaSecurityGuard
+import android.net.Uri
 import com.example.data.remote.RobloxAccountLink
 import com.example.data.remote.RobloxConnectionStore
+import com.example.data.remote.RobloxOAuthHelper
 import com.example.data.routing.ExecutionChannel
 import com.example.data.routing.NovaExecutionRouter
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -368,6 +370,14 @@ class NovaEcosystemViewModel(
                             project = activeProject() ?: project,
                             toolName = toolName,
                             args = args,
+                            onProgress = { stepLabel ->
+                                val preview = if (latestPartial.isBlank()) {
+                                    stepLabel
+                                } else {
+                                    "$latestPartial\n\n$stepLabel"
+                                }
+                                _engineStreamState.value = EngineStreamState.Streaming(preview)
+                            },
                         )
                     },
                     onToolProgress = { statusLabel ->
@@ -449,9 +459,102 @@ class NovaEcosystemViewModel(
         project: NovaProject,
         toolName: String,
         args: Map<String, JsonElement>,
+        onProgress: (String) -> Unit = {},
     ): JsonObject {
         val backendUrl = project.backendUrl.ifBlank { DEFAULT_NOVA_BACKEND_URL }
         return when (toolName) {
+            "studio_build_prototype" -> {
+                val prototypeName = argString(args, "prototypeName", "NovaPrototype").trim()
+                val architecturePlan = argString(args, "architecturePlan").trim()
+                val stepsRaw = argString(args, "stepsJson", "[]").trim()
+                val stepsArray = runCatching { org.json.JSONArray(stepsRaw) }.getOrNull()
+                if (stepsArray == null || stepsArray.length() == 0) {
+                    buildJsonObject {
+                        put("ok", false)
+                        put("error", "stepsJson must be a non-empty JSON array of Studio build operations.")
+                    }
+                } else {
+                    recordAudit(
+                        projectId = project.id,
+                        channel = AuditChannel.NOVA_ENGINE,
+                        action = "prototype_plan:$prototypeName",
+                        target = "Workspace",
+                        status = AuditStatus.SUCCESS,
+                        detail = architecturePlan.take(1500).ifBlank { "Planned ${stepsArray.length()} build step(s)" },
+                    )
+                    var succeeded = 0
+                    var failed = 0
+                    val stepSummaries = mutableListOf<String>()
+                    val total = stepsArray.length().coerceAtMost(40)
+                    for (i in 0 until total) {
+                        val item = stepsArray.optJSONObject(i) ?: continue
+                        val rawAction = item.optString("action", "create_instance").trim()
+                        val action = when (rawAction) {
+                            "create_or_update_script", "create_instance", "set_properties" -> rawAction
+                            else -> "create_instance"
+                        }
+                        val targetPath = item.optString("targetPath", "Workspace").trim()
+                        val name = item.optString("name", "Part_${i + 1}").trim()
+                        val className = item.optString(
+                            "className",
+                            if (action == "create_or_update_script") "Script" else "Part"
+                        ).trim()
+                        val propsObj = item.optJSONObject("properties")
+                        val sourceOrProps = if (action == "create_or_update_script") {
+                            item.optString("source", "")
+                        } else {
+                            propsObj?.toString() ?: item.optString("propertiesJson", "{}")
+                        }
+                        onProgress("Prototype '$prototypeName': building step ${i + 1}/$total — $name ($className)")
+                        val stepRes = backendRepo.pushStudioArtifact(
+                            baseUrl = backendUrl,
+                            action = action,
+                            targetPath = targetPath,
+                            name = name,
+                            className = className,
+                            sourceOrPropertiesJson = sourceOrProps,
+                            projectId = project.id,
+                        )
+                        stepRes.fold(
+                            onSuccess = { dispatch ->
+                                _backendState.update { it.copy(lastDispatch = dispatch) }
+                                if (dispatch.ok) {
+                                    succeeded++
+                                    stepSummaries += "${i + 1}. $name ($className -> $targetPath): OK (${dispatch.summary})"
+                                } else {
+                                    failed++
+                                    stepSummaries += "${i + 1}. $name ($className -> $targetPath): HTTP ${dispatch.httpCode} (${dispatch.summary})"
+                                }
+                            },
+                            onFailure = { err ->
+                                failed++
+                                val msg = NovaSecurityGuard.sanitizeExceptionMessage(err, "Step failed")
+                                stepSummaries += "${i + 1}. $name ($className -> $targetPath): ERROR ($msg)"
+                            },
+                        )
+                    }
+                    recordAudit(
+                        projectId = project.id,
+                        channel = AuditChannel.NOVA_CONNECT,
+                        action = "studio_build_prototype:$prototypeName",
+                        target = "Workspace",
+                        status = if (failed == 0) AuditStatus.SUCCESS else AuditStatus.ERROR,
+                        detail = "Prototype build pushed $succeeded/$total operations ($failed failed).",
+                    )
+                    refreshBackendTelemetry()
+                    buildJsonObject {
+                        put("ok", failed == 0 && succeeded > 0)
+                        put("channel", "NOVA_CONNECT_STUDIO_PLUGIN")
+                        put("prototypeName", prototypeName)
+                        put("totalSteps", total)
+                        put("succeededCount", succeeded)
+                        put("failedCount", failed)
+                        putJsonArray("stepResults") {
+                            stepSummaries.forEach { add(JsonPrimitive(it)) }
+                        }
+                    }
+                }
+            }
             "studio_create_or_update_script" -> {
                 val targetPath = argString(args, "targetPath", "ServerScriptService").trim()
                 val name = argString(args, "name", "NovaScript").trim()
@@ -956,6 +1059,137 @@ class NovaEcosystemViewModel(
         }
     }
 
+    fun connectMcpEndpointAndAnalyze(endpointUrl: String) {
+        val validatedUrl = runCatching { NovaSecurityGuard.validateBackendUrl(endpointUrl) }
+            .getOrElse { err ->
+                val msg = err.message ?: "Invalid HTTPS MCP endpoint URL."
+                _studioAnalysisState.value = UiState.Error(msg)
+                _bannerFeedback.value = msg
+                return
+            }
+
+        val project = activeProject() ?: return
+        val recentLogs = (auditLogsState.value as? UiState.Success)?.data.orEmpty()
+
+        viewModelScope.launch {
+            _studioAnalysisState.value = UiState.Loading
+            _backendState.update { it.copy(isRefreshing = true, error = null) }
+
+            val platform = runCatching { ProjectPlatform.valueOf(project.platform) }
+                .getOrDefault(ProjectPlatform.ROBLOX_STUDIO)
+            if (workspaceRepo != null) {
+                workspaceRepo.updateProjectContext(
+                    projectId = project.id,
+                    name = project.name,
+                    platform = platform,
+                    description = project.description,
+                    contextSummary = project.contextSummary,
+                    backendUrl = validatedUrl,
+                )
+            } else {
+                localProjects.update { list ->
+                    list.map { item ->
+                        if (item.id == project.id) item.copy(backendUrl = validatedUrl) else item
+                    }
+                }
+            }
+
+            val manifestRes = backendRepo.fetchManifest(validatedUrl)
+            val statusRes = backendRepo.fetchPluginStatus(validatedUrl)
+            val pullRes = backendRepo.pullPendingOperations(validatedUrl)
+            val syncRes = backendRepo.syncProjectContext(
+                baseUrl = validatedUrl,
+                projectId = project.id,
+                projectName = project.name,
+                platform = project.platform,
+                contextSummary = buildString {
+                    append(project.contextSummary)
+                    val link = _robloxLink.value
+                    if (link.isConnected) {
+                        append("\nRoblox Account: @${link.username} (ID ${link.robloxUserId})")
+                    }
+                },
+            )
+
+            val updatedManifest = manifestRes.getOrNull() ?: _backendState.value.manifest
+            val updatedStatus = statusRes.getOrNull() ?: _backendState.value.status
+            val updatedPull = pullRes.getOrNull() ?: _backendState.value.pullResult
+            val lastDispatch = syncRes.getOrNull() ?: _backendState.value.lastDispatch
+            val errors = listOfNotNull(
+                manifestRes.exceptionOrNull()?.let { NovaSecurityGuard.sanitizeExceptionMessage(it, "Manifest check failed.") },
+                statusRes.exceptionOrNull()?.let { NovaSecurityGuard.sanitizeExceptionMessage(it, "Studio status check failed.") },
+                pullRes.exceptionOrNull()?.let { NovaSecurityGuard.sanitizeExceptionMessage(it, "Queue pull failed.") },
+                syncRes.exceptionOrNull()?.let { NovaSecurityGuard.sanitizeExceptionMessage(it, "Plugin handshake failed.") },
+            )
+
+            _backendState.update {
+                it.copy(
+                    isRefreshing = false,
+                    manifest = updatedManifest,
+                    status = updatedStatus,
+                    pullResult = updatedPull,
+                    lastDispatch = lastDispatch,
+                    error = errors.firstOrNull(),
+                )
+            }
+
+            recordAudit(
+                projectId = project.id,
+                channel = AuditChannel.NOVA_MCP,
+                action = "connect_mcp_plugin",
+                target = validatedUrl,
+                status = if (updatedManifest?.reachable == true) AuditStatus.SUCCESS else AuditStatus.ERROR,
+                detail = "Connected MCP endpoint (reachable=${updatedManifest?.reachable ?: false}, queued=${updatedPull?.operationsCount ?: 0})",
+            )
+
+            val telemetrySnapshot = NovaExecutionRouter.buildStudioTelemetrySnapshot(
+                manifest = updatedManifest,
+                status = updatedStatus,
+                pullResult = updatedPull,
+                lastDispatch = lastDispatch,
+                recentAuditLogs = recentLogs,
+                robloxLink = _robloxLink.value,
+            )
+            val deterministicAudit = NovaExecutionRouter.buildDeterministicStudioAudit(
+                manifest = updatedManifest,
+                status = updatedStatus,
+                pullResult = updatedPull,
+                lastDispatch = lastDispatch,
+                recentAuditLogs = recentLogs,
+                robloxLink = _robloxLink.value,
+            )
+
+            if (aiRepo == null) {
+                _studioAnalysisState.value = UiState.Error("Firebase AI Logic is required to analyze connected operations.")
+                return@launch
+            }
+
+            try {
+                val report = aiRepo.analyzeStudioOperations(
+                    projectContext = "Connected MCP Endpoint: $validatedUrl\n${project.contextSummary}",
+                    studioTelemetrySnapshot = telemetrySnapshot,
+                ).ifBlank { deterministicAudit }
+                _studioAnalysisState.value = UiState.Success(report)
+                _bannerFeedback.value = if (updatedManifest?.reachable == true) {
+                    "Plugin connected & AI operations audit completed."
+                } else {
+                    "Endpoint saved; completed diagnostic analysis."
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "AI operations analysis failed after MCP connect", e)
+                val raw = e.localizedMessage?.trim().orEmpty()
+                val msg = if (raw.contains("App Check", ignoreCase = true) || raw.contains("403")) {
+                    "Firebase App Check rejected this request (HTTP 403). Please verify App Check is provisioned and relaunch NOVA AI."
+                } else {
+                    NovaSecurityGuard.sanitizeExceptionMessage(e, "AI operations analysis failed.")
+                }
+                _studioAnalysisState.value = UiState.Error("$msg\n\n$deterministicAudit")
+            }
+        }
+    }
+
     fun analyzeAllStudioOperations() {
         val project = activeProject()
         val backendUrl = project?.backendUrl?.ifBlank { DEFAULT_NOVA_BACKEND_URL } ?: DEFAULT_NOVA_BACKEND_URL
@@ -1040,6 +1274,123 @@ class NovaEcosystemViewModel(
                     status = AuditStatus.SUCCESS,
                     detail = "Audited Studio manifest, connection, ${updatedPull?.operationsCount ?: 0} queued op(s), and Plugin/MCP isolation.",
                 )
+            }
+        }
+    }
+
+    fun startRobloxOAuthFlow(
+        redirectUri: String = RobloxOAuthHelper.ROBLOX_REDIRECT_URI_APP,
+        placeIdHint: String = "",
+        clientId: String = RobloxOAuthHelper.ROBLOX_OAUTH_CLIENT_ID,
+    ): Uri {
+        val (authUri, pending) = RobloxOAuthHelper.createAuthorizationRequest(
+            clientId = clientId,
+            redirectUri = redirectUri,
+            placeIdHint = placeIdHint,
+        )
+        robloxStore?.savePendingOAuth(currentUserId, pending)
+        val project = activeProject()
+        viewModelScope.launch {
+            if (project != null) {
+                recordAudit(
+                    projectId = project.id,
+                    channel = AuditChannel.NOVA_CONNECT,
+                    action = "start_roblox_oauth",
+                    target = "Client ${pending.clientId}",
+                    status = AuditStatus.SUCCESS,
+                    detail = "Started Roblox OAuth 2.0 PKCE authorization (${pending.redirectUri}).",
+                )
+            }
+        }
+        return authUri
+    }
+
+    fun handleRobloxOAuthCallback(callbackInput: String) {
+        val parsed = RobloxOAuthHelper.parseCallback(callbackInput)
+        val project = activeProject()
+
+        if (!parsed.error.isNullOrBlank()) {
+            val detail = parsed.errorDescription ?: parsed.error
+            val msg = "Roblox authorization returned '${parsed.error}': $detail"
+            _bannerFeedback.value = msg
+            robloxStore?.clearPendingOAuth(currentUserId)
+            viewModelScope.launch {
+                if (project != null) {
+                    recordAudit(
+                        projectId = project.id,
+                        channel = AuditChannel.NOVA_CONNECT,
+                        action = "roblox_oauth_callback",
+                        target = "Client ${RobloxOAuthHelper.ROBLOX_OAUTH_CLIENT_ID}",
+                        status = AuditStatus.ERROR,
+                        detail = msg,
+                    )
+                }
+            }
+            return
+        }
+
+        val code = parsed.code?.trim().orEmpty()
+        if (code.isEmpty()) {
+            _bannerFeedback.value = "Roblox OAuth callback did not contain an authorization code."
+            return
+        }
+
+        val pending = robloxStore?.loadPendingOAuth(currentUserId)
+        if (pending == null) {
+            _bannerFeedback.value = "OAuth session expired. Tap 'Authorize with Roblox' again."
+            return
+        }
+
+        if (!parsed.state.isNullOrBlank() && parsed.state != pending.state) {
+            robloxStore.clearPendingOAuth(currentUserId)
+            _bannerFeedback.value = "Security state mismatch on Roblox OAuth callback. Please retry authorization."
+            return
+        }
+
+        viewModelScope.launch {
+            _isConnectingRoblox.value = true
+            val res = backendRepo.exchangeRobloxOAuthCode(
+                code = code,
+                codeVerifier = pending.codeVerifier,
+                redirectUri = pending.redirectUri,
+                clientId = pending.clientId,
+                placeIdHint = pending.placeIdHint,
+            )
+            robloxStore.clearPendingOAuth(currentUserId)
+            res.onSuccess { link ->
+                robloxStore.save(currentUserId, link)
+                _robloxLink.value = link
+                _isConnectingRoblox.value = false
+                if (project != null) {
+                    recordAudit(
+                        projectId = project.id,
+                        channel = AuditChannel.NOVA_CONNECT,
+                        action = "roblox_oauth_pkce",
+                        target = "@${link.username} (${link.robloxUserId})",
+                        status = AuditStatus.SUCCESS,
+                        detail = "Authorized via Roblox OAuth 2.0 PKCE (Client ${pending.clientId}).",
+                    )
+                }
+                _bannerFeedback.value = if (link.universeName.isNotBlank()) {
+                    "Roblox OAuth connected: @${link.username} • ${link.universeName}"
+                } else {
+                    "Roblox OAuth connected: @${link.username} (ID ${link.robloxUserId})"
+                }
+                syncWorkspaceToBackend()
+            }.onFailure { err ->
+                _isConnectingRoblox.value = false
+                val msg = NovaSecurityGuard.sanitizeExceptionMessage(err, "Roblox OAuth token exchange failed.")
+                if (project != null) {
+                    recordAudit(
+                        projectId = project.id,
+                        channel = AuditChannel.NOVA_CONNECT,
+                        action = "roblox_oauth_pkce",
+                        target = "Client ${pending.clientId}",
+                        status = AuditStatus.ERROR,
+                        detail = msg,
+                    )
+                }
+                _bannerFeedback.value = msg
             }
         }
     }
