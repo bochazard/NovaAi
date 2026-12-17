@@ -374,8 +374,7 @@ private fun NovaAuthenticatedShell(
                                     }
                                     TopBarModeSelector(
                                         selectedMode = selectedMode,
-                                        onSelectMode = viewModel::selectReasoningMode,
-                                    )
+                                        )
                                 }
                             }
                         },
