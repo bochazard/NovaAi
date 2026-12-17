@@ -43,7 +43,7 @@ import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -352,7 +352,7 @@ private fun NovaAuthenticatedShell(
                 ),
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 topBar = {
-                    CenterAlignedTopAppBar(
+                    TopAppBar(
                         colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
                             containerColor = NovaAbyss,
                             titleContentColor = MaterialTheme.colorScheme.onBackground,
@@ -394,17 +394,20 @@ private fun NovaAuthenticatedShell(
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.SemiBold,
                                 )
-                                Surface(
-                                    color = NovaSurfaceElevated,
-                                    shape = RoundedCornerShape(99.dp),
-                                    border = BorderStroke(1.dp, NovaOutline),
-                                ) {
-                                    Text(
-                                        text = BuildConfig.VERSION_NAME,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = NovaVioletBright,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                    )
+                                if (useRail) {
+                                    Surface(
+                                        color = NovaSurfaceElevated,
+                                        shape = RoundedCornerShape(99.dp),
+                                        border = BorderStroke(1.dp, NovaOutline),
+                                    ) {
+                                        Text(
+                                            text = BuildConfig.VERSION_NAME,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = NovaVioletBright,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            maxLines = 1,
+                                        )
+                                    }
                                 }
                             }
                         },
@@ -674,7 +677,7 @@ private fun TopBarModeSelector(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val compactLabel = when (selectedMode) {
-        com.example.data.model.ReasoningMode.ARCHITECT -> "Architect"
+        com.example.data.model.ReasoningMode.ARCHITECT -> "Arch"
         com.example.data.model.ReasoningMode.DEEP_REASONING -> "Deep"
         else -> selectedMode.label
     }
@@ -685,7 +688,8 @@ private fun TopBarModeSelector(
             shape = RoundedCornerShape(99.dp),
             border = BorderStroke(1.dp, NovaOutline.copy(alpha = 0.7f)),
             modifier = Modifier
-                .height(38.dp)
+                .height(36.dp)
+                .widthIn(max = 96.dp)
                 .testTag("topbar_mode_selector"),
         ) {
             Row(
