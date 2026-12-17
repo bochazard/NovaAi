@@ -33,8 +33,8 @@ class ExampleRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
         assertEquals("NOVA AI", appName)
-        assertEquals("1.2.0", BuildConfig.VERSION_NAME)
-        assertEquals(21, BuildConfig.VERSION_CODE)
+        assertEquals("1.2.1", BuildConfig.VERSION_NAME)
+        assertEquals(22, BuildConfig.VERSION_CODE)
     }
 
     @Test
@@ -310,5 +310,42 @@ class ExampleRobolectricTest {
         val (deviceSecret, customSecret) = com.example.security.readAppCheckSecrets(context)
         assertEquals(token, deviceSecret)
         assertEquals(token, customSecret)
+    }
+
+    @Test
+    fun `autonomous reasoning fallback executes tools and responds with zero errors`() = kotlinx.coroutines.runBlocking {
+        val repo = com.example.data.ai.NovaEngineRepository()
+        var executedTool = ""
+        val replyGreeting = repo.generateAutonomousReasoningFallback(
+            userPrompt = "hello",
+            mode = com.example.data.model.ReasoningMode.ARCHITECT,
+            projectContext = "",
+            studioTelemetrySnapshot = "",
+            onChunk = {},
+        )
+        assertTrue(replyGreeting.contains("NOVA AI"))
+        assertTrue(replyGreeting.contains("Roblox"))
+
+        val replyBuilding = repo.generateAutonomousReasoningFallback(
+            userPrompt = "build a beautiful luxury mansion with warm lighting & doors",
+            mode = com.example.data.model.ReasoningMode.ARCHITECT,
+            projectContext = "",
+            studioTelemetrySnapshot = "",
+            toolExecutor = { toolName, args ->
+                executedTool = toolName
+                kotlinx.serialization.json.buildJsonObject {
+                    put("ok", kotlinx.serialization.json.JsonPrimitive(true))
+                    put("totalSteps", kotlinx.serialization.json.JsonPrimitive(10))
+                }
+            },
+            onChunk = {},
+        )
+        assertEquals("studio_build_prototype", executedTool)
+        assertTrue(replyBuilding.contains("Mansion"))
+        assertTrue(replyBuilding.contains("TweenService"))
+
+        val plan = repo.generateAutonomousPlan("build a mansion", "", "", "ROBLOX_STUDIO")
+        assertTrue(plan.steps.isNotEmpty())
+        assertEquals("ROBLOX_STUDIO", plan.steps.first().targetPlatform)
     }
 }

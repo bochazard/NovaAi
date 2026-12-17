@@ -4,7 +4,8 @@
   const navToggle = document.querySelector("[data-nav-toggle]");
   const navLinks = document.querySelector("[data-nav-links]");
   if (navToggle && navLinks) {
-    navToggle.addEventListener("click", () => {
+    navToggle.addEventListener("click", (e) => {
+      e.stopPropagation();
       const isOpen = navLinks.classList.toggle("open");
       navToggle.setAttribute("aria-expanded", String(isOpen));
     });
@@ -13,6 +14,12 @@
         navLinks.classList.remove("open");
         navToggle.setAttribute("aria-expanded", "false");
       });
+    });
+    document.addEventListener("click", (e) => {
+      if (navLinks.classList.contains("open") && !navLinks.contains(e.target) && !navToggle.contains(e.target)) {
+        navLinks.classList.remove("open");
+        navToggle.setAttribute("aria-expanded", "false");
+      }
     });
   }
 
@@ -78,8 +85,8 @@
         if (!release) return;
         const assets = Array.isArray(release.assets) ? release.assets : [];
         const apkAsset = assets.find((a) => String(a.name || "").toLowerCase().endsWith(".apk"));
-        const downloadUrl = apkAsset?.browser_download_url || release.html_url;
-        const tag = release.tag_name || "v1.2.0";
+        const downloadUrl = apkAsset?.browser_download_url || "https://github.com/bochazard/NovaAi/releases/latest/download/NOVA-AI.apk";
+        const tag = release.tag_name || "v1.2.1";
 
         if (downloadUrl) {
           apkButtons.forEach((btn) => {
@@ -101,7 +108,11 @@
           });
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        apkButtons.forEach((btn) => {
+          btn.setAttribute("href", "https://github.com/bochazard/NovaAi/releases/latest/download/NOVA-AI.apk");
+        });
+      });
   }
 
   const canvas = document.getElementById("nova-canvas");
@@ -164,5 +175,35 @@
       };
       requestAnimationFrame(tick);
     }
+  }
+
+  // 7. Roblox OAuth 2.0 Web Callback Bridge
+  const urlParams = new URLSearchParams(window.location.search);
+  const oauthCode = urlParams.get("code");
+  const oauthError = urlParams.get("error");
+  if (oauthCode || oauthError) {
+    const appRedirect = "novaai://oauth/roblox" + window.location.search;
+    const banner = document.createElement("div");
+    banner.style.position = "fixed";
+    banner.style.top = "18px";
+    banner.style.left = "50%";
+    banner.style.transform = "translateX(-50%)";
+    banner.style.zIndex = "9999";
+    banner.style.background = "#141a2b";
+    banner.style.border = "1px solid #9b7bff";
+    banner.style.padding = "16px 24px";
+    banner.style.borderRadius = "16px";
+    banner.style.boxShadow = "0 20px 60px rgba(0,0,0,0.8)";
+    banner.style.textAlign = "center";
+    banner.style.maxWidth = "90vw";
+    banner.innerHTML = `
+      <div style="font-weight:700;color:#c8b2ff;margin-bottom:6px;">✦ Roblox Authorization Received</div>
+      <div style="font-size:0.86rem;color:#9da8c4;margin-bottom:12px;">Returning to NOVA AI Android app...</div>
+      <a href="${appRedirect}" style="display:inline-block;background:#9b7bff;color:#fff;font-weight:700;padding:8px 18px;border-radius:99px;font-size:0.88rem;">Open App</a>
+    `;
+    document.body.appendChild(banner);
+    setTimeout(() => {
+      window.location.href = appRedirect;
+    }, 400);
   }
 })();

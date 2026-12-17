@@ -257,7 +257,7 @@ a:hover {
 .hero-meta strong { color: var(--text-primary); }
 
 .phone-stage { position: relative; display: flex; justify-content: center; }
-.phone-halo { position: absolute; inset: 10% 8%; background: radial-gradient(circle, rgba(155, 123, 255, 0.36), rgba(69, 224, 214, 0.14) 55%, transparent 75%); filter: blur(42px); z-index: 0; }
+.phone-halo { position: absolute; inset: 10% 8%; background: radial-gradient(circle, rgba(155, 123, 255, 0.36), rgba(69, 224, 214, 0.14) 55%, transparent 75%); filter: blur(42px); z-index: 0; pointer-events: none; }
 
 .phone-frame {
   position: relative;
@@ -282,7 +282,7 @@ a:hover {
 .preview-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 14px; }
 .preview-tab { background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border); color: var(--text-secondary); border-radius: 10px; padding: 7px 4px; font-size: 0.74rem; font-weight: 700; cursor: pointer; transition: all 0.2s ease; }
 .preview-tab.active { background: rgba(155, 123, 255, 0.18); border-color: var(--violet); color: var(--text-primary); }
-.preview-screen { min-height: 310px; background: #070a12; border: 1px solid var(--border); border-radius: 20px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; }
+.preview-screen { min-height: 290px; background: #070a12; border: 1px solid var(--border); border-radius: 20px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; }
 .preview-panel { display: none; flex-direction: column; gap: 10px; animation: fadeSlide 0.3s ease forwards; }
 .preview-panel.active { display: flex; }
 
@@ -294,7 +294,7 @@ a:hover {
 .chat-user-bubble { align-self: flex-end; background: #1d2438; border: 1px solid rgba(148, 163, 196, 0.22); padding: 9px 13px; border-radius: 16px 16px 4px 16px; font-size: 0.84rem; max-width: 85%; }
 .chat-nova-block { display: flex; flex-direction: column; gap: 8px; font-size: 0.83rem; color: var(--text-secondary); }
 .nova-tag { display: inline-flex; align-items: center; gap: 6px; color: var(--lavender); font-weight: 700; font-size: 0.78rem; }
-.mini-code { font-family: var(--font-mono); font-size: 0.73rem; line-height: 1.45; background: #0c111f; border: 1px solid var(--border); border-radius: 12px; padding: 10px; color: #cfe6ff; overflow-x: auto; white-space: pre; }
+.mini-code { font-family: var(--font-mono); font-size: 0.73rem; line-height: 1.45; background: #0c111f; border: 1px solid var(--border); border-radius: 12px; padding: 10px; color: #cfe6ff; overflow-x: auto; white-space: pre; max-height: 130px; }
 .step-chip { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: rgba(20, 26, 43, 0.9); border: 1px solid var(--border); padding: 8px 11px; border-radius: 12px; font-size: 0.78rem; }
 .step-ok { color: var(--emerald); font-weight: 700; font-size: 0.74rem; }
 .composer-bar-mock { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: #111625; border: 1px solid var(--border); border-radius: 18px; padding: 8px 10px; font-size: 0.78rem; color: var(--text-muted); }
@@ -371,6 +371,7 @@ a:hover {
 }
 
 @media (max-width: 720px) {
+  .nav-actions .btn-sm { display: none; }
   .nav-links {
     display: none;
     position: absolute;
@@ -378,15 +379,33 @@ a:hover {
     left: 16px;
     right: 16px;
     flex-direction: column;
-    align-items: flex-start;
+    align-items: stretch;
     gap: 12px;
-    padding: 16px;
-    background: var(--bg-surface);
+    padding: 20px;
+    background: rgba(13, 17, 29, 0.96);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
     border: 1px solid var(--border-glow);
     border-radius: var(--radius-lg);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
+    z-index: 100;
+  }
+  .nav-links a {
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.03);
+    font-size: 0.98rem;
   }
   .nav-links.open { display: flex; }
   .nav-toggle { display: grid; place-items: center; }
+  .hero-cta-row {
+    flex-direction: column;
+    width: 100%;
+  }
+  .hero-cta-row .btn {
+    width: 100%;
+    text-align: center;
+  }
   .bento-grid, .legal-summary-grid, .release-stats { grid-template-columns: 1fr; }
 }
 

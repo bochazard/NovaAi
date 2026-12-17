@@ -9,6 +9,8 @@ object RobloxOAuthHelper {
     const val ROBLOX_OAUTH_CLIENT_ID = "7980976243739346890"
     const val ROBLOX_REDIRECT_URI_APP = "novaai://oauth/roblox"
     const val ROBLOX_REDIRECT_URI_WEB = "https://bochazard.github.io/NovaAi/roblox-callback.html"
+    const val ROBLOX_REDIRECT_URI_ROOT = "https://bochazard.github.io/NovaAi/"
+    const val ROBLOX_DEFAULT_REDIRECT_URI = ROBLOX_REDIRECT_URI_WEB
     const val ROBLOX_AUTHORIZE_URL = "https://apis.roblox.com/oauth/v1/authorize"
     const val ROBLOX_TOKEN_URL = "https://apis.roblox.com/oauth/v1/token"
     const val ROBLOX_USERINFO_URL = "https://apis.roblox.com/oauth/v1/userinfo"
@@ -53,12 +55,12 @@ object RobloxOAuthHelper {
 
     fun createAuthorizationRequest(
         clientId: String = ROBLOX_OAUTH_CLIENT_ID,
-        redirectUri: String = ROBLOX_REDIRECT_URI_APP,
+        redirectUri: String = ROBLOX_DEFAULT_REDIRECT_URI,
         placeIdHint: String = "",
         scopes: String = ROBLOX_DEFAULT_SCOPES,
     ): Pair<Uri, PendingRobloxOAuth> {
         val cleanClientId = clientId.trim().ifBlank { ROBLOX_OAUTH_CLIENT_ID }
-        val cleanRedirect = redirectUri.trim().ifBlank { ROBLOX_REDIRECT_URI_APP }
+        val cleanRedirect = redirectUri.trim().ifBlank { ROBLOX_DEFAULT_REDIRECT_URI }
         val verifier = generateCodeVerifier()
         val challenge = computeCodeChallenge(verifier)
         val state = generateState()
@@ -91,8 +93,7 @@ object RobloxOAuthHelper {
         val matchesPackageScheme = uri.scheme.equals("com.aistudio.novaai.vqxkzm", ignoreCase = true) &&
             uri.host.equals("oauth", ignoreCase = true)
         val matchesWebCallback = uri.scheme.equals("https", ignoreCase = true) &&
-            uri.host.equals("bochazard.github.io", ignoreCase = true) &&
-            uri.path.orEmpty().contains("roblox-callback", ignoreCase = true)
+            uri.host.equals("bochazard.github.io", ignoreCase = true)
         return hasOAuthParams && (matchesAppScheme || matchesPackageScheme || matchesWebCallback)
     }
 

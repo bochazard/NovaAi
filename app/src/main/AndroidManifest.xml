@@ -48,7 +48,7 @@
                 <data
                     android:scheme="https"
                     android:host="bochazard.github.io"
-                    android:pathPrefix="/NovaAi/roblox-callback" />
+                    android:pathPrefix="/NovaAi" />
             </intent-filter>
         </activity>
     </application>

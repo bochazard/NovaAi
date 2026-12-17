@@ -24,11 +24,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.OpenInNew
@@ -42,6 +44,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -149,7 +152,7 @@ fun StudioConnectScreen(
         mutableStateOf(robloxLink.username)
     }
     var robloxPlaceIdInput by remember(robloxLink.placeId) { mutableStateOf(robloxLink.placeId) }
-    var selectedRedirectUri by remember { mutableStateOf(RobloxOAuthHelper.ROBLOX_REDIRECT_URI_APP) }
+    var selectedRedirectUri by remember { mutableStateOf(RobloxOAuthHelper.ROBLOX_DEFAULT_REDIRECT_URI) }
     var showAdvancedRobloxOptions by remember { mutableStateOf(false) }
     var manualCallbackInput by remember { mutableStateOf("") }
     var copiedRedirectUri by remember { mutableStateOf(false) }

@@ -373,6 +373,7 @@ a:hover {
   background: radial-gradient(circle, rgba(155, 123, 255, 0.36), rgba(69, 224, 214, 0.14) 55%, transparent 75%);
   filter: blur(42px);
   z-index: 0;
+  pointer-events: none;
 }
 
 .phone-frame {
@@ -509,6 +510,8 @@ a:hover {
   padding: 10px;
   color: #cfe6ff;
   overflow-x: auto;
+  overflow-y: auto;
+  max-height: 130px;
   white-space: pre;
 }
 
@@ -902,6 +905,7 @@ a:hover {
 }
 
 @media (max-width: 720px) {
+  .nav-actions .btn-sm { display: none; }
   .nav-links {
     display: none;
     position: absolute;
@@ -909,12 +913,23 @@ a:hover {
     left: 16px;
     right: 16px;
     flex-direction: column;
-    align-items: flex-start;
+    align-items: stretch;
     gap: 12px;
-    padding: 16px;
-    background: var(--bg-surface);
+    padding: 20px;
+    background: rgba(13, 17, 29, 0.96);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
     border: 1px solid var(--border-glow);
     border-radius: var(--radius-lg);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
+    z-index: 100;
+  }
+
+  .nav-links a {
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.03);
+    font-size: 0.98rem;
   }
 
   .nav-links.open {
@@ -924,6 +939,16 @@ a:hover {
   .nav-toggle {
     display: grid;
     place-items: center;
+  }
+
+  .hero-cta-row {
+    flex-direction: column;
+    width: 100%;
+  }
+
+  .hero-cta-row .btn {
+    width: 100%;
+    text-align: center;
   }
 
   .bento-grid,
