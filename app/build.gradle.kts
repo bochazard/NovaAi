@@ -107,7 +107,6 @@ dependencies {
   // implementation(libs.androidx.room.runtime)
   // implementation(libs.coil.compose)
   implementation(libs.converter.moshi)
-  implementation(libs.firebase.ai)
   implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.0")
   implementation(libs.firebase.firestore)
   implementation(libs.firebase.auth)
