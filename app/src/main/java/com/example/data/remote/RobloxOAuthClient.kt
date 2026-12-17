@@ -8,6 +8,9 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
+import java.util.concurrent.TimeUnit
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -25,16 +28,13 @@ data class RobloxOAuthResult(
 )
 
 object RobloxOAuthCallbackBus {
-    private val callbacks = kotlinx.coroutines.flow.MutableSharedFlow<Uri>(
-        replay = 1,
-        extraBufferCapacity = 1,
-    )
+    private val callbacks = Channel<Uri>(Channel.BUFFERED)
 
-    val events: kotlinx.coroutines.flow.SharedFlow<Uri> = callbacks
+    val events = callbacks.receiveAsFlow()
 
     fun publish(uri: Uri?) {
         if (uri != null && uri.scheme == RobloxOAuthClient.REDIRECT_SCHEME) {
-            callbacks.tryEmit(uri)
+            callbacks.trySend(uri)
         }
     }
 }
@@ -47,7 +47,7 @@ class RobloxOAuthClient(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("nova_roblox_oauth_secure", Context.MODE_PRIVATE)
     private val http = OkHttpClient.Builder()
-        .callTimeout(java.time.Duration.ofSeconds(25))
+        .callTimeout(25, TimeUnit.SECONDS)
         .build()
 
     fun authorizationIntent(): Intent {
