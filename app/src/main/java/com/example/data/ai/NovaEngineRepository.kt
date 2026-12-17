@@ -991,7 +991,7 @@ class NovaEngineRepository {
     """.trimIndent()
 
     private companion object {
-        val SIMPLE_ARITHMETIC_REGEX = Regex("""(-?\\d+(?:\\.\\d+)?)\\s*([+*/%\\-])\\s*(-?\\d+(?:\\.\\d+)?)""")
+        val SIMPLE_ARITHMETIC_REGEX = Regex("""(-?\d+(?:\.\d+)?)\s*([+*/%\-])\s*(-?\d+(?:\.\d+)?)""")
         const val TAG = "NovaEngineRepo"
         const val MAX_TOOL_ROUNDS = 10
         const val PRIMARY_TIMEOUT_MS = 35_000L
