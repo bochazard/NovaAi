@@ -207,7 +207,7 @@ fun StudioConnectScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = robloxUsernameInput.ifBlank { "ZitroLee" },
+                        text = robloxUsernameInput.ifBlank { "Not connected" },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
