@@ -11,7 +11,7 @@ This directory is a separate research project for training NOVA's own language m
 
 ## Run it
 
-Use the prepared [Kaggle GPU training notebook](kaggle_train_nova.ipynb). Open/import it in Kaggle, enable a GPU accelerator, and attach a Kaggle Dataset containing `.txt` files you own or are licensed to use. Your Android phone can manage GitHub and monitor training, but it is not a practical device for training a capable language model. Kaggle GPU sessions are temporary; download or persist the checkpoint and tokenizer before the session ends. The notebook trains NOVA from random initialization; it does not use pretrained third-party weights.
+Use the prepared [Kaggle GPU training notebook](kaggle_train_nova.ipynb). Open/import it in Kaggle, enable a GPU accelerator, and enable internet access. The notebook downloads a bounded starter corpus from WikiText-103 and attempts a license-filtered Python-code stream from CodeParrot; if the code stream is unavailable, it reports that and continues with WikiText only. Review source dataset terms and attribution before redistributing any data or derived artifacts. Your Android phone can manage GitHub and monitor training, but it is not a practical device for training a capable language model. Kaggle GPU sessions are temporary; download or persist the checkpoint and tokenizer before the session ends. The notebook trains NOVA from random initialization; it does not use pretrained third-party weights.
 
 1. Install Python 3.10+ and `pip install -r nova-model/requirements.txt`.
 2. Prepare `data/corpus.txt` using text/code you own or are licensed to use. Do not include private user data or scrape content against its terms.
