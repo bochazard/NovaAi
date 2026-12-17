@@ -114,7 +114,7 @@ class NovaLocalEngine(context: Context) : AutoCloseable {
         const val MODEL_FILE_NAME = "Qwen3-0.6B.litertlm"
         const val MODEL_BYTES = 613_722_264L
         const val MODEL_URL =
-            "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B.litertlm"
+            "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/e6687177e00897731e7716267eebd4eba0dde7c2/Qwen3-0.6B.litertlm"
         const val MODEL_SHA256 =
             "c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108"
     }
