@@ -19,6 +19,21 @@ Use the prepared [Kaggle GPU training notebook](kaggle_train_nova.ipynb). Open/i
 4. Pretrain from random initialization: `python nova-model/nova_train.py train --data data/corpus.txt --tokenizer artifacts/nova-tokenizer.model --out artifacts/checkpoints`.
 5. Generate: `python nova-model/nova_train.py generate --checkpoint artifacts/checkpoints/latest.pt --tokenizer artifacts/nova-tokenizer.model --prompt "NOVA is"`.
 
+### Resume training from a learned checkpoint
+
+The trainer can continue from an existing `latest.pt` checkpoint without reinitializing the model. Keep the exact same corpus, tokenizer, context length, width, layer count, head count, and dropout configuration. Set `--steps` to the desired **final total step**, not the number of additional steps. Example: to continue a run from step 2,000 to step 10,000:
+
+```bash
+python nova-model/nova_train.py train \\
+  --data data/corpus.txt \\
+  --tokenizer artifacts/nova-tokenizer.model \\
+  --out artifacts/checkpoints \\
+  --resume artifacts/checkpoints/latest.pt \\
+  --steps 10000
+```
+
+The trainer checks checkpoint compatibility and corpus/tokenizer fingerprints when available, restores model and optimizer state, and atomically writes updated checkpoints. Older checkpoints without fingerprints can still be resumed, but the user must ensure the original corpus and tokenizer are unchanged. Do not regenerate the tokenizer or alter the corpus before resuming.
+
 For a smoke test, reduce `--context`, `--width`, `--layers`, `--heads`, `--steps`, and `--batch-size`. The corpus must be large enough to provide both training and validation tokens. If GPU memory runs out, reduce batch size and model dimensions.
 
 ## Important limits
