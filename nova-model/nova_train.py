@@ -115,29 +115,99 @@ def tokenizer_command(args):
     print(f"Tokenizer saved: {output}.model")
 
 
+def file_sha256(path: Path) -> str:
+    import hashlib
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def train_command(args):
     random.seed(args.seed)
     torch.manual_seed(args.seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(args.seed)
-    text = Path(args.data).read_text(encoding="utf-8")
-    tokenizer = spm.SentencePieceProcessor(model_file=args.tokenizer)
+
+    data_path = Path(args.data)
+    tokenizer_path = Path(args.tokenizer)
+    if not data_path.is_file() or not tokenizer_path.is_file():
+        raise SystemExit("Training corpus and tokenizer must both exist.")
+    text = data_path.read_text(encoding="utf-8")
+    tokenizer = spm.SentencePieceProcessor(model_file=str(tokenizer_path))
     ids = tokenizer.encode(text, out_type=int)
     split = int(len(ids) * 0.98)
     if split <= args.context + 1 or len(ids) - split <= args.context + 1:
         raise SystemExit("Corpus too small for this context and validation split; add data or reduce --context")
+
     train = DataLoader(TokenStream(ids[:split], args.context), batch_size=args.batch_size, shuffle=True)
     valid = DataLoader(TokenStream(ids[split:], args.context), batch_size=args.batch_size)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = NovaGPT(tokenizer.get_piece_size(), args.context, args.width, args.layers, args.heads).to(device)
+    config = dict(vocab=tokenizer.get_piece_size(), context=args.context, width=args.width,
+                  layers=args.layers, heads=args.heads, dropout=0.1)
+    model = NovaGPT(**config).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.1)
     amp = device.type == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=amp)
+
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    checkpoint_path = Path(args.resume) if args.resume else out / "latest.pt"
+    start_step = 0
+    if args.resume:
+        if not checkpoint_path.is_file():
+            raise SystemExit(f"Resume checkpoint not found: {checkpoint_path}")
+        checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=True)
+        saved_config = checkpoint.get("config")
+        if saved_config != config:
+            raise SystemExit(
+                "Resume configuration mismatch. Keep tokenizer, context, width, layers, heads, and dropout identical."
+            )
+        model.load_state_dict(checkpoint["model"], strict=True)
+        if "optimizer" in checkpoint:
+            optimizer.load_state_dict(checkpoint["optimizer"])
+        if "scaler" in checkpoint and amp:
+            scaler.load_state_dict(checkpoint["scaler"])
+        start_step = int(checkpoint.get("step", 0))
+        if start_step >= args.steps:
+            raise SystemExit(
+                f"Checkpoint is already at step {start_step}; --steps must be a larger final step count."
+            )
+        saved_data_hash = checkpoint.get("data_sha256")
+        saved_tokenizer_hash = checkpoint.get("tokenizer_sha256")
+        if saved_data_hash and saved_data_hash != file_sha256(data_path):
+            raise SystemExit("The corpus differs from the corpus used for this checkpoint; refusing an unsafe resume.")
+        if saved_tokenizer_hash and saved_tokenizer_hash != file_sha256(tokenizer_path):
+            raise SystemExit("The tokenizer differs from the tokenizer used for this checkpoint; refusing an unsafe resume.")
+        print(f"Resuming NOVA from step {start_step}: {checkpoint_path}")
+
     params = sum(p.numel() for p in model.parameters())
-    print(f"Device={device}; parameters={params:,}; train_tokens={split:,}; validation_tokens={len(ids)-split:,}")
-    step = 0
+    print(
+        f"Device={device}; parameters={params:,}; train_tokens={split:,}; "
+        f"validation_tokens={len(ids)-split:,}; target_steps={args.steps}"
+    )
+
+    def save_checkpoint(step, train_loss, val_loss):
+        payload = {
+            "step": step,
+            "config": model.config,
+            "model": model.state_dict(),
+            "optimizer": optimizer.state_dict(),
+            "scaler": scaler.state_dict(),
+            "seed": args.seed,
+            "train_loss": float(train_loss),
+            "val_loss": float(val_loss),
+            "data_sha256": file_sha256(data_path),
+            "tokenizer_sha256": file_sha256(tokenizer_path),
+        }
+        temp = out / "latest.tmp"
+        torch.save(payload, temp)
+        temp.replace(out / "latest.pt")
+
+    step = start_step
+    last_train_loss = float("nan")
+    last_val_loss = float("nan")
     while step < args.steps:
         for x, y in train:
             x, y = x.to(device), y.to(device)
@@ -150,7 +220,9 @@ def train_command(args):
             scaler.step(optimizer)
             scaler.update()
             step += 1
-            if step == 1 or step % args.eval_every == 0 or step == args.steps:
+            last_train_loss = loss.item()
+
+            if step % args.eval_every == 0 or step == args.steps:
                 model.eval()
                 losses = []
                 with torch.no_grad():
@@ -160,16 +232,19 @@ def train_command(args):
                         _, vl = model(vx.to(device), vy.to(device))
                         losses.append(vl.item())
                 model.train()
-                val_loss = sum(losses) / max(1, len(losses))
-                print(f"step={step}/{args.steps} train_loss={loss.item():.4f} val_loss={val_loss:.4f} val_ppl={math.exp(min(val_loss,20)):.2f}")
-                payload = {"step": step, "config": model.config, "model": model.state_dict(),
-                           "optimizer": optimizer.state_dict(), "seed": args.seed}
-                temp = out / "latest.tmp"
-                torch.save(payload, temp)
-                temp.replace(out / "latest.pt")
+                last_val_loss = sum(losses) / max(1, len(losses))
+                print(
+                    f"step={step}/{args.steps} train_loss={last_train_loss:.4f} "
+                    f"val_loss={last_val_loss:.4f} val_ppl={math.exp(min(last_val_loss, 20)):.2f}"
+                )
+                save_checkpoint(step, last_train_loss, last_val_loss)
+
             if step >= args.steps:
                 break
-    print(f"Finished. Checkpoint: {out / 'latest.pt'}")
+
+    if step == start_step:
+        raise SystemExit("No training steps were completed.")
+    print(f"Finished. Checkpoint: {out / 'latest.pt'} | final_step={step}")
 
 
 def generate_command(args):
@@ -205,6 +280,7 @@ def main():
     train.add_argument("--lr", type=float, default=3e-4)
     train.add_argument("--eval-every", type=int, default=100)
     train.add_argument("--seed", type=int, default=1337)
+    train.add_argument("--resume", default=None, help="Resume from a compatible latest.pt checkpoint")
     train.set_defaults(run=train_command)
     gen = sub.add_parser("generate")
     gen.add_argument("--checkpoint", required=True)
