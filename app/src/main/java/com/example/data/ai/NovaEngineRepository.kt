@@ -35,6 +35,82 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.json.JSONArray
 import org.json.JSONObject
 
+private class NovaArithmeticParser(private val source: String) {
+    private var index = 0
+    fun parse(): Double? = runCatching {
+        require(source.isNotBlank() && source.length <= 256)
+        val value = parseExpression()
+        skipSpaces()
+        require(index == source.length && value.isFinite())
+        value
+    }.getOrNull()
+    private fun parseExpression(): Double {
+        var value = parseTerm()
+        while (true) {
+            skipSpaces()
+            value = when {
+                consume('+') -> value + parseTerm()
+                consume('-') -> value - parseTerm()
+                else -> return value
+            }
+        }
+    }
+    private fun parseTerm(): Double {
+        var value = parseUnary()
+        while (true) {
+            skipSpaces()
+            value = when {
+                consume('*') -> value * parseUnary()
+                consume('/') -> {
+                    val divisor = parseUnary()
+                    require(divisor != 0.0)
+                    value / divisor
+                }
+                consume('%') -> {
+                    val divisor = parseUnary()
+                    require(divisor != 0.0)
+                    value % divisor
+                }
+                else -> return value
+            }
+        }
+    }
+    private fun parseUnary(): Double {
+        skipSpaces()
+        return when {
+            consume('+') -> parseUnary()
+            consume('-') -> -parseUnary()
+            else -> parsePrimary()
+        }
+    }
+    private fun parsePrimary(): Double {
+        skipSpaces()
+        if (consume('(')) {
+            val value = parseExpression()
+            skipSpaces()
+            require(consume(')'))
+            return value
+        }
+        val start = index
+        var decimalSeen = false
+        while (index < source.length) {
+            val ch = source[index]
+            if (ch.isDigit()) index++
+            else if (ch == '.' && !decimalSeen) { decimalSeen = true; index++ }
+            else break
+        }
+        require(index > start)
+        return source.substring(start, index).toDouble().also { require(it.isFinite()) }
+    }
+    private fun consume(expected: Char): Boolean {
+        if (index < source.length && source[index] == expected) { index++; return true }
+        return false
+    }
+    private fun skipSpaces() {
+        while (index < source.length && source[index].isWhitespace()) index++
+    }
+}
+
 class NovaEngineRepository {
 
     private val systemPrompt = content {
@@ -313,6 +389,10 @@ class NovaEngineRepository {
         onToolProgress: (String) -> Unit = {},
         onChunk: (String) -> Unit,
     ): String {
+        evaluateArithmetic(userPrompt)?.let { answer ->
+            onChunk(answer)
+            return answer
+        }
         val primary = if (mode == ReasoningMode.DEEP_REASONING || mode == ReasoningMode.ARCHITECT) {
             primaryChatModelHigh
         } else {
@@ -493,6 +573,25 @@ class NovaEngineRepository {
         }
     }
 
+    private fun evaluateArithmetic(raw: String): String? {
+        var expression = raw.trim()
+            .replace('×', '*')
+            .replace('÷', '/')
+            .replace('−', '-')
+        expression = expression.removePrefix("what is ")
+            .removePrefix("what's ")
+            .removePrefix("calculate ")
+            .trim()
+            .removeSuffix("=?")
+            .removeSuffix("?")
+            .removeSuffix("=")
+            .trim()
+        if (expression.isBlank() || !expression.any { it.isDigit() }) return null
+        val value = NovaArithmeticParser(expression).parse() ?: return null
+        return if (value == value.toLong().toDouble()) value.toLong().toString()
+        else java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
+    }
+
     suspend fun generateAutonomousReasoningFallback(
         userPrompt: String,
         mode: ReasoningMode,
@@ -543,7 +642,7 @@ class NovaEngineRepository {
 
         when {
             isGreeting -> {
-                emitParagraph("Greetings! I am **NOVA AI**, your autonomous systems architect, Roblox Luau game engineer, and full-stack software development engine.")
+                emitParagraph("Hi! I am **NOVA AI**. What can I help you with today?")
                 emitParagraph(
                     """
                     ### Active Core Capabilities
@@ -715,31 +814,11 @@ class NovaEngineRepository {
             }
 
             else -> {
-                val arithmetic = SIMPLE_ARITHMETIC_REGEX.matchEntire(
-                    lower.removePrefix("what is ").removePrefix("what's ").removeSuffix("?").trim()
-                )
+                val arithmeticAnswer = evaluateArithmetic(userPrompt)
                 val identityQuestion = lower.contains("who made you") ||
                     lower.contains("who created you") || lower.contains("who developed you")
                 when {
-                    arithmetic != null -> {
-                        val left = arithmetic.groupValues[1].toDoubleOrNull()
-                        val operator = arithmetic.groupValues[2]
-                        val right = arithmetic.groupValues[3].toDoubleOrNull()
-                        val answer = if (left == null || right == null || (operator == "/" && right == 0.0)) {
-                            null
-                        } else {
-                            when (operator) {
-                                "+" -> left + right
-                                "-" -> left - right
-                                "*" -> left * right
-                                "/" -> left / right
-                                "%" -> left % right
-                                else -> null
-                            }
-                        }
-                        emitParagraph(answer?.let { if (it.isFinite()) it.toString().removeSuffix(".0") else "The result is outside the supported numeric range." }
-                            ?: "I couldn't safely calculate that expression.")
-                    }
+                    arithmeticAnswer != null -> emitParagraph(arithmeticAnswer)
                     identityQuestion -> emitParagraph(
                         "I'm NOVA AI, the AI assistant built into the NOVA AI app. I'm powered by the AI model configured by the app and designed to help with general questions as well as software and Roblox development."
                     )
@@ -991,7 +1070,6 @@ class NovaEngineRepository {
     """.trimIndent()
 
     private companion object {
-        val SIMPLE_ARITHMETIC_REGEX = Regex("""(-?\d+(?:\.\d+)?)\s*([+*/%\-])\s*(-?\d+(?:\.\d+)?)""")
         const val TAG = "NovaEngineRepo"
         const val MAX_TOOL_ROUNDS = 10
         const val PRIMARY_TIMEOUT_MS = 35_000L
