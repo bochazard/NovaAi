@@ -432,7 +432,7 @@ class NovaEcosystemViewModel(
         return when {
             "app check" in details || "appcheck" in details ||
                 ("403" in details && ("permission_denied" in details || "permission denied" in details)) ->
-                "Firebase App Check blocked the AI request. For this debug APK, register its App Check debug token in Firebase Console. For production, configure a production App Check provider for this Android app."
+                "Firebase App Check rejected this debug build. Open Firebase Console > App Check > Apps > this Android app > Manage debug tokens, then register the DebugAppCheckProvider token printed in Android Logcat (tag: DebugAppCheckProvider). Restart NOVA and retry. Do not ship a debug APK. Production builds use Play Integrity and must be registered with the release signing certificate's SHA-256 fingerprint."
             "api key" in details && ("invalid" in details || "not valid" in details) ->
                 "Firebase rejected the configured API key. Check that app/google-services.json belongs to the NOVA Firebase project and that the Gemini Developer API is enabled."
             "429" in details || "quota" in details || "resource_exhausted" in details || "rate limit" in details ->
