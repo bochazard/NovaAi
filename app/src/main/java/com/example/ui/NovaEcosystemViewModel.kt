@@ -415,11 +415,37 @@ class NovaEcosystemViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "NOVA Engine failed: ${e.javaClass.simpleName}")
-                val msg = NovaSecurityGuard.sanitizeExceptionMessage(e, "NOVA Engine inference failed.")
+                Log.e(TAG, "NOVA Engine failed: ${e.javaClass.simpleName}: ${e.message}", e)
+                val msg = explainEngineFailure(e)
                 _engineStreamState.value = EngineStreamState.Error(msg)
                 recordAudit(project.id, AuditChannel.NOVA_ENGINE, "reasoning_turn", project.name, AuditStatus.ERROR, msg)
             }
+        }
+    }
+
+    private fun explainEngineFailure(error: Exception): String {
+        val details = generateSequence(error as Throwable?) { it.cause }
+            .take(6)
+            .joinToString(" ") { it.message.orEmpty() }
+            .lowercase()
+
+        return when {
+            "app check" in details || "appcheck" in details ||
+                ("403" in details && ("permission_denied" in details || "permission denied" in details)) ->
+                "Firebase App Check blocked the AI request. For this debug APK, register its App Check debug token in Firebase Console. For production, configure a production App Check provider for this Android app."
+            "api key" in details && ("invalid" in details || "not valid" in details) ->
+                "Firebase rejected the configured API key. Check that app/google-services.json belongs to the NOVA Firebase project and that the Gemini Developer API is enabled."
+            "429" in details || "quota" in details || "resource_exhausted" in details || "rate limit" in details ->
+                "NOVA reached the Gemini request quota or rate limit. Wait briefly, check Firebase AI Logic usage and billing limits, then retry."
+            "404" in details || "model not found" in details || "unsupported model" in details ->
+                "The configured Gemini model is unavailable to this Firebase project. Check Firebase AI Logic model access and model availability."
+            "unknownhost" in details || "unable to resolve host" in details ||
+                "failed to connect" in details || "network is unreachable" in details ->
+                "NOVA cannot reach Firebase AI Logic. Check your internet connection and retry."
+            else -> NovaSecurityGuard.sanitizeExceptionMessage(
+                error,
+                "NOVA Engine could not complete this request. Check Firebase AI Logic, App Check, model access, and network connectivity.",
+            )
         }
     }
 
