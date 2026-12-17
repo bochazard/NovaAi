@@ -50,6 +50,20 @@ jobs:
           --layers 2
           --heads 4
           --eval-every 1
+      - name: Resume from saved checkpoint
+        run: >-
+          python nova-model/nova_train.py train
+          --data data/smoke.txt
+          --tokenizer artifacts/tokenizer.model
+          --out artifacts/checkpoints
+          --resume artifacts/checkpoints/latest.pt
+          --steps 3
+          --batch-size 4
+          --context 32
+          --width 32
+          --layers 2
+          --heads 4
+          --eval-every 1
       - name: Generate from saved checkpoint
         run: >-
           python nova-model/nova_train.py generate
