@@ -219,12 +219,10 @@ fun NovaEngineScreen(
 private fun ReasoningChatBody(
     modifier: Modifier,
     activeProject: NovaProject?,
-    selectedMode: ReasoningMode,
     messagesState: UiState<List<NovaMessage>>,
     streamState: EngineStreamState,
     promptText: String,
     attachedBitmap: Bitmap?,
-    onSelectMode: (ReasoningMode) -> Unit,
     onOpenPlanner: () -> Unit,
     onPromptChange: (String) -> Unit,
     onAttachImage: () -> Unit,
@@ -336,11 +334,9 @@ private fun ReasoningChatBody(
         // Gemini Mobile Floating Pill Composer Bar
         GeminiFloatingComposerBar(
             promptText = promptText,
-            selectedMode = selectedMode,
             attachedBitmap = attachedBitmap,
             streamState = streamState,
             onPromptChange = onPromptChange,
-            onSelectMode = onSelectMode,
             onOpenPlanner = onOpenPlanner,
             onAttachImage = onAttachImage,
             onClearImage = onClearImage,
