@@ -1,0 +1,7 @@
+data/
+artifacts/
+*.pt
+*.model
+*.vocab
+__pycache__/
+.pytest_cache/
