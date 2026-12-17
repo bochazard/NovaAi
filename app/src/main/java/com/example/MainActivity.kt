@@ -295,7 +295,6 @@ private fun NovaAuthenticatedShell(
                 } else {
                     NovaEcosystemViewModel(
                         workspaceRepo = null,
-                        aiRepo = aiRepo,
                         backendRepo = NovaBackendRepository(),
                         currentUserId = currentUserId,
                         isStandaloneMode = true,
