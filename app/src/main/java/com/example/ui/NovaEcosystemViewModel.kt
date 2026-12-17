@@ -1,7 +1,10 @@
 package com.example.ui
 
+import android.content.Context
+import android.net.Uri
 import android.graphics.Bitmap
 import android.util.Log
+import com.example.BuildConfig
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ai.NovaEngineRepository
@@ -24,6 +27,7 @@ import com.example.data.remote.NovaPullResult
 import com.example.data.remote.NovaSecurityGuard
 import com.example.data.remote.RobloxAccountLink
 import com.example.data.remote.RobloxConnectionStore
+import com.example.data.remote.RobloxOAuthClient
 import com.example.data.routing.ExecutionChannel
 import com.example.data.routing.NovaExecutionRouter
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -81,6 +85,7 @@ class NovaEcosystemViewModel(
     val currentUserId: String,
     val isStandaloneMode: Boolean = workspaceRepo == null,
     private val robloxStore: RobloxConnectionStore? = null,
+    private val robloxOAuthClient: RobloxOAuthClient? = null,
 ) : ViewModel() {
 
     private val _selectedProjectId = MutableStateFlow<String?>(null)
@@ -411,11 +416,41 @@ class NovaEcosystemViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "NOVA Engine failed: ${e.javaClass.simpleName}")
-                val msg = NovaSecurityGuard.sanitizeExceptionMessage(e, "NOVA Engine inference failed.")
+                Log.e(TAG, "NOVA Engine failed: ${e.javaClass.simpleName}: ${e.message}", e)
+                val msg = explainEngineFailure(e)
                 _engineStreamState.value = EngineStreamState.Error(msg)
                 recordAudit(project.id, AuditChannel.NOVA_ENGINE, "reasoning_turn", project.name, AuditStatus.ERROR, msg)
             }
+        }
+    }
+
+    private fun explainEngineFailure(error: Exception): String {
+        val details = generateSequence(error as Throwable?) { it.cause }
+            .take(6)
+            .joinToString(" ") { it.message.orEmpty() }
+            .lowercase()
+
+        return when {
+            "app check" in details || "appcheck" in details ||
+                ("403" in details && ("permission_denied" in details || "permission denied" in details)) ->
+                if (BuildConfig.DEBUG) {
+                    "Firebase App Check rejected this debug build. Open Firebase Console > App Check > Apps > this Android app > Manage debug tokens, then register the DebugAppCheckProvider token printed in Android Logcat (tag: DebugAppCheckProvider). Restart NOVA and retry. Do not ship a debug APK."
+                } else {
+                    "Firebase App Check rejected this production build. Register this Android app with the Play Integrity provider in Firebase Console > App Check, link the same Google Cloud project in Play Console, and register the SHA-256 fingerprint of the release signing certificate. Check Firebase AI Logic App Check enforcement after registration."
+                }
+            "api key" in details && ("invalid" in details || "not valid" in details) ->
+                "Firebase rejected the configured API key. Check that app/google-services.json belongs to the NOVA Firebase project and that the Gemini Developer API is enabled."
+            "429" in details || "quota" in details || "resource_exhausted" in details || "rate limit" in details ->
+                "NOVA reached the Gemini request quota or rate limit. Wait briefly, check Firebase AI Logic usage and billing limits, then retry."
+            "404" in details || "model not found" in details || "unsupported model" in details ->
+                "The configured Gemini model is unavailable to this Firebase project. Check Firebase AI Logic model access and model availability."
+            "unknownhost" in details || "unable to resolve host" in details ||
+                "failed to connect" in details || "network is unreachable" in details ->
+                "NOVA cannot reach Firebase AI Logic. Check your internet connection and retry."
+            else -> NovaSecurityGuard.sanitizeExceptionMessage(
+                error,
+                "NOVA Engine could not complete this request. Check Firebase AI Logic, App Check, model access, and network connectivity.",
+            )
         }
     }
 
@@ -638,54 +673,59 @@ class NovaEcosystemViewModel(
         }
     }
 
-    fun connectRobloxAccount(username: String, placeId: String) {
-        val project = activeProject()
+    fun startRobloxOAuth(context: Context) {
+        val client = robloxOAuthClient
+        if (client == null) {
+            _bannerFeedback.value = "Roblox sign-in is unavailable in this app build."
+            return
+        }
+        runCatching {
+            context.startActivity(client.authorizationIntent())
+            _isConnectingRoblox.value = false
+        }.onFailure { error ->
+            _isConnectingRoblox.value = false
+            _bannerFeedback.value = NovaSecurityGuard.sanitizeExceptionMessage(
+                error,
+                "Could not open Roblox sign-in.",
+            )
+        }
+    }
+
+    fun completeRobloxOAuth(callback: Uri) {
+        val client = robloxOAuthClient ?: return
         viewModelScope.launch {
             _isConnectingRoblox.value = true
-            val res = backendRepo.verifyRobloxAccountAndPlace(username, placeId)
-            res.onSuccess { link ->
-                robloxStore?.save(currentUserId, link)
-                _robloxLink.value = link
-                _isConnectingRoblox.value = false
-                if (project != null) {
-                    recordAudit(
-                        projectId = project.id,
-                        channel = AuditChannel.NOVA_CONNECT,
-                        action = "connect_roblox_account",
-                        target = "@${link.username} (${link.robloxUserId})",
-                        status = AuditStatus.SUCCESS,
-                        detail = if (link.placeId.isNotBlank()) {
-                            "Verified Roblox account and Place #${link.placeId} (${link.universeName.ifBlank { "Experience" }})."
-                        } else {
-                            "Verified Roblox account @${link.username}."
-                        },
+            runCatching { client.completeCallback(callback) }
+                .onSuccess { result ->
+                    val link = result.account
+                    robloxStore?.save(currentUserId, link)
+                    _robloxLink.value = link
+                    _isConnectingRoblox.value = false
+                    val project = activeProject()
+                    if (project != null) {
+                        recordAudit(
+                            projectId = project.id,
+                            channel = AuditChannel.NOVA_CONNECT,
+                            action = "connect_roblox_account",
+                            target = "@${link.username} (${link.robloxUserId})",
+                            status = AuditStatus.SUCCESS,
+                            detail = "Authenticated Roblox identity through OAuth 2.0 Authorization Code + PKCE.",
+                        )
+                    }
+                    _bannerFeedback.value = "Roblox account verified: @${link.username}"
+                }
+                .onFailure { error ->
+                    _isConnectingRoblox.value = false
+                    _bannerFeedback.value = NovaSecurityGuard.sanitizeExceptionMessage(
+                        error,
+                        "Roblox sign-in failed. Please try again.",
                     )
                 }
-                _bannerFeedback.value = if (link.universeName.isNotBlank()) {
-                    "Connected Roblox @${link.username} • ${link.universeName}"
-                } else {
-                    "Connected Roblox @${link.username} (ID ${link.robloxUserId})"
-                }
-                syncWorkspaceToBackend()
-            }.onFailure { err ->
-                _isConnectingRoblox.value = false
-                val msg = NovaSecurityGuard.sanitizeExceptionMessage(err, "Failed to verify Roblox account.")
-                if (project != null) {
-                    recordAudit(
-                        projectId = project.id,
-                        channel = AuditChannel.NOVA_CONNECT,
-                        action = "connect_roblox_account",
-                        target = username.trim(),
-                        status = AuditStatus.ERROR,
-                        detail = msg,
-                    )
-                }
-                _bannerFeedback.value = msg
-            }
         }
     }
 
     fun disconnectRobloxAccount() {
+        robloxOAuthClient?.clearTokens()
         val project = activeProject()
         robloxStore?.clear(currentUserId)
         _robloxLink.value = RobloxAccountLink()

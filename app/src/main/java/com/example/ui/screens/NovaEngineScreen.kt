@@ -113,11 +113,9 @@ import com.example.ui.theme.NovaVioletBright
 @Composable
 fun NovaEngineScreen(
     activeProject: NovaProject?,
-    selectedMode: ReasoningMode,
     messagesState: UiState<List<NovaMessage>>,
     streamState: EngineStreamState,
     planState: PlanUiState,
-    onSelectMode: (ReasoningMode) -> Unit,
     onSendPrompt: (String, Bitmap?) -> Unit,
     onGeneratePlan: (String, String) -> Unit,
     onDispatchPlanStep: (AutonomousPlanStep) -> Unit,
@@ -174,12 +172,10 @@ fun NovaEngineScreen(
             ReasoningChatBody(
                 modifier = Modifier.weight(1f),
                 activeProject = activeProject,
-                selectedMode = selectedMode,
                 messagesState = messagesState,
                 streamState = streamState,
                 promptText = promptText,
                 attachedBitmap = attachedBitmap,
-                onSelectMode = onSelectMode,
                 onOpenPlanner = { subTab = 1 },
                 onPromptChange = { promptText = it },
                 onAttachImage = {
@@ -223,12 +219,10 @@ fun NovaEngineScreen(
 private fun ReasoningChatBody(
     modifier: Modifier,
     activeProject: NovaProject?,
-    selectedMode: ReasoningMode,
     messagesState: UiState<List<NovaMessage>>,
     streamState: EngineStreamState,
     promptText: String,
     attachedBitmap: Bitmap?,
-    onSelectMode: (ReasoningMode) -> Unit,
     onOpenPlanner: () -> Unit,
     onPromptChange: (String) -> Unit,
     onAttachImage: () -> Unit,
@@ -340,11 +334,9 @@ private fun ReasoningChatBody(
         // Gemini Mobile Floating Pill Composer Bar
         GeminiFloatingComposerBar(
             promptText = promptText,
-            selectedMode = selectedMode,
             attachedBitmap = attachedBitmap,
             streamState = streamState,
             onPromptChange = onPromptChange,
-            onSelectMode = onSelectMode,
             onOpenPlanner = onOpenPlanner,
             onAttachImage = onAttachImage,
             onClearImage = onClearImage,
@@ -356,17 +348,14 @@ private fun ReasoningChatBody(
 @Composable
 private fun GeminiFloatingComposerBar(
     promptText: String,
-    selectedMode: ReasoningMode,
     attachedBitmap: Bitmap?,
     streamState: EngineStreamState,
     onPromptChange: (String) -> Unit,
-    onSelectMode: (ReasoningMode) -> Unit,
     onOpenPlanner: () -> Unit,
     onAttachImage: () -> Unit,
     onClearImage: () -> Unit,
     onSend: () -> Unit,
 ) {
-    var showModeMenu by remember { mutableStateOf(false) }
     val busy = streamState is EngineStreamState.Thinking || streamState is EngineStreamState.Streaming
     val canSend = !busy && promptText.isNotBlank()
 
@@ -466,72 +455,6 @@ private fun GeminiFloatingComposerBar(
                         )
                     }
 
-                    // Compact Gemini-style mode selector pill inside composer
-                    Box {
-                        Surface(
-                            onClick = { showModeMenu = true },
-                            color = NovaSurfaceElevated,
-                            shape = RoundedCornerShape(99.dp),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("composer_mode_selector"),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Psychology,
-                                    contentDescription = null,
-                                    tint = NovaVioletBright,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = selectedMode.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Icon(
-                                    imageVector = Icons.Rounded.ExpandMore,
-                                    contentDescription = "Change reasoning mode",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        }
-                        DropdownMenu(
-                            expanded = showModeMenu,
-                            onDismissRequest = { showModeMenu = false },
-                            containerColor = NovaSurfaceElevated,
-                        ) {
-                            ReasoningMode.entries.forEach { mode ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Column {
-                                            Text(
-                                                text = mode.label,
-                                                fontWeight = if (selectedMode == mode) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (selectedMode == mode) NovaVioletBright else MaterialTheme.colorScheme.onSurface,
-                                            )
-                                            Text(
-                                                text = mode.subtitle,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                    },
-                                    onClick = {
-                                        showModeMenu = false
-                                        onSelectMode(mode)
-                                    },
-                                    modifier = Modifier.testTag("mode_chip_${mode.name.lowercase()}"),
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.width(6.dp))
 
                     Surface(
                         onClick = onOpenPlanner,

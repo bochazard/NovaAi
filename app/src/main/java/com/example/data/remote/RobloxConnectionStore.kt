@@ -11,6 +11,7 @@ data class RobloxAccountLink(
     val universeId: String = "",
     val universeName: String = "",
     val isConnected: Boolean = false,
+    val isOAuthVerified: Boolean = false,
     val lastVerifiedEpochMs: Long = 0L,
 )
 
@@ -26,7 +27,7 @@ class RobloxConnectionStore(context: Context) {
         val json = runCatching { JSONObject(raw) }.getOrNull() ?: return RobloxAccountLink()
         val username = json.optString("username", "")
         val userId = json.optLong("robloxUserId", 0L)
-        if (username.isBlank() || userId <= 0L) return RobloxAccountLink()
+        if (username.isBlank() || userId <= 0L || !json.optBoolean("isOAuthVerified", false)) return RobloxAccountLink()
         return RobloxAccountLink(
             username = username,
             displayName = json.optString("displayName", username),
@@ -35,6 +36,7 @@ class RobloxConnectionStore(context: Context) {
             universeId = json.optString("universeId", ""),
             universeName = json.optString("universeName", ""),
             isConnected = json.optBoolean("isConnected", true),
+            isOAuthVerified = true,
             lastVerifiedEpochMs = json.optLong("lastVerifiedEpochMs", 0L),
         )
     }
@@ -48,6 +50,7 @@ class RobloxConnectionStore(context: Context) {
             .put("universeId", link.universeId)
             .put("universeName", link.universeName)
             .put("isConnected", link.isConnected)
+            .put("isOAuthVerified", link.isOAuthVerified)
             .put("lastVerifiedEpochMs", link.lastVerifiedEpochMs)
             .toString()
         prefs.edit().putString(keyFor(scopeKey), json).apply()

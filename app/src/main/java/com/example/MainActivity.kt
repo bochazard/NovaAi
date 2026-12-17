@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,10 +40,14 @@ import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -92,6 +97,8 @@ import com.example.data.ai.NovaEngineRepository
 import com.example.data.firestore.NovaWorkspaceRepository
 import com.example.data.remote.NovaBackendRepository
 import com.example.data.remote.RobloxConnectionStore
+import com.example.data.remote.RobloxOAuthClient
+import com.example.data.remote.RobloxOAuthCallbackBus
 import com.example.security.configureAppCheck
 import com.example.ui.NovaEcosystemViewModel
 import com.example.ui.UiState
@@ -113,6 +120,7 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 private const val ROUTE_ENGINE = "nova_engine"
@@ -162,6 +170,7 @@ private val novaDestinations = listOf(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        RobloxOAuthCallbackBus.publish(intent?.data)
 
         // STEP 1: Configure App Check with launch intent before setContent, ViewModels, or Firebase calls
         configureAppCheck(this, intent)
@@ -172,6 +181,12 @@ class MainActivity : ComponentActivity() {
                 AppContent()
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        RobloxOAuthCallbackBus.publish(intent.data)
     }
 }
 
@@ -246,6 +261,7 @@ private fun NovaAuthenticatedShell(
                     "APPLICATION_KEY missing from CreationExtras"
                 }
                 val robloxStore = RobloxConnectionStore(app.applicationContext)
+                val robloxOAuthClient = RobloxOAuthClient(app.applicationContext)
                 val aiRepo = NovaEngineRepository()
                 if (firebaseReady) {
                     val databaseId = app.getString(R.string.firestore_database_id)
@@ -257,6 +273,7 @@ private fun NovaAuthenticatedShell(
                         currentUserId = currentUserId,
                         isStandaloneMode = false,
                         robloxStore = robloxStore,
+                        robloxOAuthClient = robloxOAuthClient,
                     )
                 } else {
                     NovaEcosystemViewModel(
@@ -266,11 +283,18 @@ private fun NovaAuthenticatedShell(
                         currentUserId = currentUserId,
                         isStandaloneMode = true,
                         robloxStore = robloxStore,
+                        robloxOAuthClient = robloxOAuthClient,
                     )
                 }
             }
         }
     )
+
+    LaunchedEffect(viewModel) {
+        RobloxOAuthCallbackBus.events.collect { callback ->
+            viewModel.completeRobloxOAuth(callback)
+        }
+    }
 
     val projectsState by viewModel.projectsState.collectAsStateWithLifecycle()
     val selectedProjectId by viewModel.selectedProjectId.collectAsStateWithLifecycle()
@@ -329,20 +353,29 @@ private fun NovaAuthenticatedShell(
                 ),
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 topBar = {
-                    CenterAlignedTopAppBar(
+                    TopAppBar(
                         colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
                             containerColor = NovaAbyss,
                             titleContentColor = MaterialTheme.colorScheme.onBackground,
                         ),
                         navigationIcon = {
                             if (!useRail) {
-                                IconButton(
-                                    onClick = { scope.launch { drawerState.open() } },
-                                    modifier = Modifier.testTag("drawer_menu_button"),
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Menu,
-                                        contentDescription = "Open navigation menu",
+                                    IconButton(
+                                        onClick = { scope.launch { drawerState.open() } },
+                                        modifier = Modifier.testTag("drawer_menu_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Menu,
+                                            contentDescription = "Open navigation menu",
+                                        )
+                                    }
+                                    TopBarModeSelector(
+                                        selectedMode = selectedMode,
+                                        onSelectMode = viewModel::selectReasoningMode,
                                     )
                                 }
                             }
@@ -362,17 +395,20 @@ private fun NovaAuthenticatedShell(
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.SemiBold,
                                 )
-                                Surface(
-                                    color = NovaSurfaceElevated,
-                                    shape = RoundedCornerShape(99.dp),
-                                    border = BorderStroke(1.dp, NovaOutline),
-                                ) {
-                                    Text(
-                                        text = BuildConfig.VERSION_NAME,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = NovaVioletBright,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                    )
+                                if (useRail) {
+                                    Surface(
+                                        color = NovaSurfaceElevated,
+                                        shape = RoundedCornerShape(99.dp),
+                                        border = BorderStroke(1.dp, NovaOutline),
+                                    ) {
+                                        Text(
+                                            text = BuildConfig.VERSION_NAME,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = NovaVioletBright,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            maxLines = 1,
+                                        )
+                                    }
                                 }
                             }
                         },
@@ -456,11 +492,9 @@ private fun NovaAuthenticatedShell(
                             composable(ROUTE_ENGINE) {
                                 NovaEngineScreen(
                                     activeProject = activeProject,
-                                    selectedMode = selectedMode,
                                     messagesState = messagesState,
                                     streamState = streamState,
                                     planState = planState,
-                                    onSelectMode = viewModel::selectReasoningMode,
                                     onSendPrompt = viewModel::sendEnginePrompt,
                                     onGeneratePlan = viewModel::generateAutonomousPlan,
                                     onDispatchPlanStep = viewModel::dispatchPlanStepToStudio,
@@ -476,7 +510,7 @@ private fun NovaAuthenticatedShell(
                                     onRefreshTelemetry = viewModel::refreshBackendTelemetry,
                                     onSyncWorkspace = viewModel::syncWorkspaceToBackend,
                                     onAnalyzeStudioOps = viewModel::analyzeAllStudioOperations,
-                                    onConnectRoblox = viewModel::connectRobloxAccount,
+                                    onConnectRoblox = { viewModel.startRobloxOAuth(context) },
                                     onDisconnectRoblox = viewModel::disconnectRobloxAccount,
                                     onTestStudioConnection = viewModel::testAndConnectStudioBridge,
                                     onToggleAutoReconnect = viewModel::toggleAutoReconnect,
@@ -632,6 +666,85 @@ private fun NovaAuthenticatedShell(
                 },
                 content = shellScaffold,
             )
+        }
+    }
+}
+
+
+@Composable
+private fun TopBarModeSelector(
+    selectedMode: com.example.data.model.ReasoningMode,
+    onSelectMode: (com.example.data.model.ReasoningMode) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val compactLabel = when (selectedMode) {
+        com.example.data.model.ReasoningMode.ARCHITECT -> "Arch"
+        com.example.data.model.ReasoningMode.DEEP_REASONING -> "Deep"
+        else -> selectedMode.label
+    }
+    Box {
+        Surface(
+            onClick = { expanded = true },
+            color = NovaSurface,
+            shape = RoundedCornerShape(99.dp),
+            border = BorderStroke(1.dp, NovaOutline.copy(alpha = 0.7f)),
+            modifier = Modifier
+                .height(36.dp)
+                .widthIn(max = 96.dp)
+                .testTag("topbar_mode_selector"),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Psychology,
+                    contentDescription = null,
+                    tint = NovaVioletBright,
+                    modifier = Modifier.size(15.dp),
+                )
+                Text(
+                    text = compactLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                )
+                Icon(
+                    imageVector = Icons.Rounded.ExpandMore,
+                    contentDescription = "Choose reasoning mode",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = NovaSurface,
+        ) {
+            com.example.data.model.ReasoningMode.entries.forEach { mode ->
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(
+                                text = mode.label,
+                                fontWeight = if (mode == selectedMode) FontWeight.Bold else FontWeight.Medium,
+                                color = if (mode == selectedMode) NovaVioletBright else MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = mode.subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelectMode(mode)
+                    },
+                )
+            }
         }
     }
 }

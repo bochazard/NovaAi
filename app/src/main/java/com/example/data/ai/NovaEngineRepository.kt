@@ -65,11 +65,11 @@ class NovaEngineRepository {
     }
 
     private val primaryChatModelHigh by lazy {
-        buildChatModel("gemini-4-hydrogen", ThinkingLevel.LOW)
+        buildChatModel("gemini-4-hydrogen", ThinkingLevel.HIGH)
     }
 
     private val fallbackChatModel by lazy {
-        buildChatModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL)
+        buildChatModel("gemini-3.5-flash-lite", ThinkingLevel.LOW)
     }
 
     private val autonomousPlanSchema = Schema.obj(
@@ -127,11 +127,11 @@ class NovaEngineRepository {
     )
 
     private val primaryPlannerModel by lazy {
-        buildPlannerModel("gemini-4-hydrogen", ThinkingLevel.LOW)
+        buildPlannerModel("gemini-4-hydrogen", ThinkingLevel.HIGH)
     }
 
     private val fallbackPlannerModel by lazy {
-        buildPlannerModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL)
+        buildPlannerModel("gemini-3.5-flash-lite", ThinkingLevel.LOW)
     }
 
     private fun isTransientAiFailure(e: Exception): Boolean {

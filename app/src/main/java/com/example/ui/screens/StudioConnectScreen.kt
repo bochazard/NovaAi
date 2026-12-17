@@ -110,7 +110,7 @@ fun StudioConnectScreen(
     onRefreshTelemetry: () -> Unit,
     onSyncWorkspace: () -> Unit,
     onAnalyzeStudioOps: () -> Unit = {},
-    onConnectRoblox: (username: String, placeId: String) -> Unit = { _, _ -> },
+    onConnectRoblox: () -> Unit = {},
     onDisconnectRoblox: () -> Unit = {},
     onTestStudioConnection: () -> Unit = {},
     onToggleAutoReconnect: (Boolean) -> Unit,
@@ -153,20 +153,15 @@ fun StudioConnectScreen(
     }
 
     var robloxUsernameInput by remember(robloxLink.username) {
-        mutableStateOf(if (robloxLink.username.isNotBlank()) robloxLink.username else "ZitroLee")
+        mutableStateOf(robloxLink.username)
     }
-    var robloxPlaceIdInput by remember(robloxLink.placeId) { mutableStateOf(robloxLink.placeId) }
     var filterAccountText by remember { mutableStateOf("") }
     var isAccordionExpanded by remember { mutableStateOf(true) }
 
-    val baseAccounts = remember { listOf("ZitroLee", "Builderman", "NovaCreator") }
-    val displayedAccounts = remember(filterAccountText, robloxUsernameInput) {
-        val list = if (robloxUsernameInput.isNotBlank() && robloxUsernameInput !in baseAccounts) {
-            listOf(robloxUsernameInput) + baseAccounts
-        } else {
-            baseAccounts
-        }
-        if (filterAccountText.isBlank()) list else list.filter { it.contains(filterAccountText, ignoreCase = true) }
+    val displayedAccounts = remember(filterAccountText, robloxLink.username, robloxLink.isConnected) {
+        if (!robloxLink.isConnected || robloxLink.username.isBlank()) emptyList()
+        else if (filterAccountText.isBlank()) listOf(robloxLink.username)
+        else listOf(robloxLink.username).filter { it.contains(filterAccountText, ignoreCase = true) }
     }
 
     LaunchedEffect(backendState.autoReconnect, activeProject?.backendUrl) {
@@ -207,12 +202,12 @@ fun StudioConnectScreen(
                 LockConnectorLine()
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     RobloxAvatarBadge(
-                        username = robloxUsernameInput.ifBlank { "ZitroLee" },
+                        username = robloxUsernameInput.ifBlank { "Not connected" },
                         sizeDp = 64.dp,
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = robloxUsernameInput.ifBlank { "ZitroLee" },
+                        text = robloxUsernameInput.ifBlank { "Not connected" },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -511,7 +506,7 @@ fun StudioConnectScreen(
                                                     onDisconnectRoblox()
                                                 } else {
                                                     robloxUsernameInput = accountName
-                                                    onConnectRoblox(accountName, robloxPlaceIdInput)
+                                                    onConnectRoblox()
                                                 }
                                             },
                                             color = if (isSelected) NovaEmerald else Color.White,
@@ -631,44 +626,23 @@ fun StudioConnectScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = robloxUsernameInput,
-                            onValueChange = { robloxUsernameInput = it },
-                            label = { Text("Account Name") },
-                            placeholder = { Text("e.g. ZitroLee") },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("roblox_username_input"),
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = NovaObsidian,
-                                unfocusedContainerColor = NovaObsidian,
-                            ),
-                        )
-                        OutlinedTextField(
-                            value = robloxPlaceIdInput,
-                            onValueChange = { robloxPlaceIdInput = it },
-                            label = { Text("Place ID (Optional)") },
-                            placeholder = { Text("1818") },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("roblox_place_id_input"),
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = NovaObsidian,
-                                unfocusedContainerColor = NovaObsidian,
-                            ),
-                        )
-                    }
+                    Text(
+                        text = if (robloxLink.isConnected) {
+                            "Signed in as @" + robloxLink.username + ". Roblox identity is verified through OAuth."
+                        } else {
+                            "Sign in through Roblox to verify your account. NOVA never asks for your Roblox password."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Button(
-                            onClick = { onConnectRoblox(robloxUsernameInput, robloxPlaceIdInput) },
-                            enabled = robloxUsernameInput.isNotBlank() && !isConnectingRoblox,
+                            onClick = onConnectRoblox,
+                            enabled = !isConnectingRoblox,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
@@ -685,7 +659,7 @@ fun StudioConnectScreen(
                             } else {
                                 Icon(Icons.Rounded.Link, contentDescription = null)
                                 Spacer(Modifier.width(6.dp))
-                                Text(if (robloxLink.isConnected) "Update Link" else "Link Account")
+                                Text(if (robloxLink.isConnected) "Reconnect Roblox" else "Connect Roblox")
                             }
                         }
 
