@@ -19,6 +19,91 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 
+private class NovaLocalArithmeticParser(private val source: String) {
+    private var index = 0
+
+    fun parse(): Double? = runCatching {
+        require(source.isNotBlank() && source.length <= 256)
+        val value = expression()
+        spaces()
+        require(index == source.length && value.isFinite())
+        value
+    }.getOrNull()
+
+    private fun expression(): Double {
+        var value = term()
+        while (true) {
+            spaces()
+            value = when {
+                consume('+') -> value + term()
+                consume('-') -> value - term()
+                else -> return value
+            }
+        }
+    }
+
+    private fun term(): Double {
+        var value = unary()
+        while (true) {
+            spaces()
+            value = when {
+                consume('*') -> value * unary()
+                consume('/') -> {
+                    val divisor = unary()
+                    require(divisor != 0.0)
+                    value / divisor
+                }
+                consume('%') -> {
+                    val divisor = unary()
+                    require(divisor != 0.0)
+                    value % divisor
+                }
+                else -> return value
+            }
+        }
+    }
+
+    private fun unary(): Double {
+        spaces()
+        return when {
+            consume('+') -> unary()
+            consume('-') -> -unary()
+            else -> primary()
+        }
+    }
+
+    private fun primary(): Double {
+        spaces()
+        if (consume('(')) {
+            val value = expression()
+            spaces()
+            require(consume(')'))
+            return value
+        }
+        val start = index
+        var decimal = false
+        while (index < source.length) {
+            val ch = source[index]
+            when {
+                ch.isDigit() -> index++
+                ch == '.' && !decimal -> { decimal = true; index++ }
+                else -> break
+            }
+        }
+        require(index > start)
+        return source.substring(start, index).toDouble().also { require(it.isFinite()) }
+    }
+
+    private fun consume(char: Char): Boolean {
+        if (index < source.length && source[index] == char) { index++; return true }
+        return false
+    }
+
+    private fun spaces() {
+        while (index < source.length && source[index].isWhitespace()) index++
+    }
+}
+
 /**
  * Fully on-device NOVA text inference. The model is downloaded once from its
  * public model distribution, stored in app-private storage, then inference
@@ -57,12 +142,17 @@ class NovaLocalEngine(context: Context) : AutoCloseable {
         onChunk: (String) -> Unit,
     ): String = mutex.withLock {
         require(prompt.isNotBlank()) { "Enter a message before sending." }
+        evaluateArithmetic(prompt)?.let { answer ->
+            onChunk(answer)
+            return@withLock answer
+        }
         require(!hasAttachedImage) {
             "The installed NOVA local model currently supports text only. Image understanding is not enabled in offline mode."
         }
 
         ensureModelInstalled(onStatus)
 
+        onStatus("Loading NOVA's local model into memory…")
         withContext(dispatcher) {
             ensureEngine(projectId, projectContext, recentHistory)
             val output = StringBuilder()
@@ -77,6 +167,25 @@ class NovaLocalEngine(context: Context) : AutoCloseable {
                 check(it.isNotBlank()) { "The local model returned an empty response. Try a shorter prompt." }
             }
         }
+    }
+
+    private fun evaluateArithmetic(raw: String): String? {
+        var expression = raw.trim()
+            .replace('×', '*')
+            .replace('÷', '/')
+            .replace('−', '-')
+        expression = expression.removePrefix("what is ")
+            .removePrefix("what's ")
+            .removePrefix("calculate ")
+            .trim()
+            .removeSuffix("=?")
+            .removeSuffix("?")
+            .removeSuffix("=")
+            .trim()
+        if (expression.isBlank() || !expression.any { it.isDigit() }) return null
+        val value = NovaLocalArithmeticParser(expression).parse() ?: return null
+        return if (value == value.toLong().toDouble()) value.toLong().toString()
+        else java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
     }
 
     private suspend fun ensureModelInstalled(onStatus: (String) -> Unit) {
