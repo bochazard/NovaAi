@@ -134,6 +134,7 @@ class RobloxOAuthClient(context: Context) {
                 displayName = displayName,
                 robloxUserId = userId,
                 isConnected = true,
+                isOAuthVerified = true,
                 lastVerifiedEpochMs = System.currentTimeMillis(),
             ),
         )
