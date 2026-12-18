@@ -348,12 +348,12 @@ class NovaEcosystemViewModel(
     fun startNewChatSession() {
         _engineStreamState.value = EngineStreamState.Idle
         _planState.value = PlanUiState.Idle
-        if (workspaceRepo == null) {
-            val projectId = activeProject()?.id ?: return
-            localMessagesByProject.update { it + (projectId to emptyList()) }
-        } else {
-            _bannerFeedback.value = "Create a workspace or continue in this project thread."
-        }
+        createProject(
+            name = "New Chat",
+            platform = ProjectPlatform.ROBLOX_STUDIO,
+            description = "NOVA AI conversation",
+            contextSummary = "New conversation. Ask what the user needs before assuming project details.",
+        )
     }
 
     private suspend fun recordMessage(
@@ -1386,9 +1386,14 @@ private fun argString(args: Map<String, JsonElement>, key: String, default: Stri
             return
         }
 
-        if (!parsed.state.isNullOrBlank() && parsed.state != pending.state) {
+        if (parsed.state.isNullOrBlank() || parsed.state != pending.state) {
             robloxStore.clearPendingOAuth(currentUserId)
-            _bannerFeedback.value = "Security state mismatch on Roblox OAuth callback. Please retry authorization."
+            _bannerFeedback.value = "Roblox OAuth state is missing or does not match. Start authorization again for security."
+            return
+        }
+        if (System.currentTimeMillis() - pending.createdAtMs > 10 * 60 * 1000L) {
+            robloxStore.clearPendingOAuth(currentUserId)
+            _bannerFeedback.value = "Roblox OAuth session expired. Start authorization again."
             return
         }
 
