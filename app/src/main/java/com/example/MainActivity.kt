@@ -176,6 +176,7 @@ class MainActivity : ComponentActivity() {
         // STEP 1: Configure App Check with launch intent before setContent, ViewModels, or Firebase calls
         configureAppCheck(this, intent)
         captureIncomingOAuthUri(intent)
+        DiscordRichPresence.initialize(this)
 
         setContent {
             NovaAiTheme {
@@ -186,6 +187,11 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onDestroy() {
+        DiscordRichPresence.shutdown()
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -347,6 +353,15 @@ private fun NovaAuthenticatedShell(
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: ROUTE_ENGINE
+    LaunchedEffect(currentRoute) {
+        val details = when (currentRoute) {
+            ROUTE_STUDIO -> "Building in Studio"
+            ROUTE_MCP -> "Using MCP Hub"
+            ROUTE_WORKSPACE -> "Managing Workspaces"
+            else -> "Chatting with NOVA"
+        }
+        DiscordRichPresence.update(details)
+    }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
     val navigateTo: (String) -> Unit = { route ->
