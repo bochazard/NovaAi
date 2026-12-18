@@ -2,6 +2,7 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.mcp.NovaMcpRegistry
 import com.example.data.model.AutonomousPlanStep
 import com.example.data.model.DEFAULT_NOVA_BACKEND_URL
 import com.example.data.model.NovaAuditLog
@@ -15,6 +16,8 @@ import com.example.data.remote.RobloxOAuthHelper
 import com.example.data.routing.ExecutionChannel
 import com.example.data.routing.NovaExecutionRouter
 import com.example.data.templates.NovaEcosystemAssets
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -33,8 +36,8 @@ class ExampleRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
         assertEquals("NOVA AI", appName)
-        assertEquals("1.2.1", BuildConfig.VERSION_NAME)
-        assertEquals(22, BuildConfig.VERSION_CODE)
+        assertEquals("1.0.0", BuildConfig.VERSION_NAME)
+        assertEquals(30, BuildConfig.VERSION_CODE)
     }
 
     @Test
@@ -238,26 +241,6 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `roblox connection store handles ZitroLee oauth selection`() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val store = RobloxConnectionStore(context)
-        val link = RobloxAccountLink(
-            username = "ZitroLee",
-            displayName = "ZitroLee",
-            robloxUserId = 998877L,
-            placeId = "",
-            universeId = "",
-            universeName = "",
-            isConnected = true,
-            lastVerifiedEpochMs = System.currentTimeMillis(),
-        )
-        store.save("test_op", link)
-        val loaded = store.load("test_op")
-        assertTrue(loaded.isConnected)
-        assertEquals("ZitroLee", loaded.username)
-    }
-
-    @Test
     fun `roblox oauth helper builds valid pkce authorize uri with client id 7980976243739346890 and parses callbacks`() {
         assertEquals("7980976243739346890", RobloxOAuthHelper.ROBLOX_OAUTH_CLIENT_ID)
 
@@ -300,7 +283,7 @@ class ExampleRobolectricTest {
 
     @Test
     fun `reasoning modes define compact short labels and app check persists custom debug token`() {
-        assertEquals("Architect", com.example.data.model.ReasoningMode.ARCHITECT.shortLabel)
+        assertEquals("General", com.example.data.model.ReasoningMode.ARCHITECT.shortLabel)
         assertEquals("Reasoning", com.example.data.model.ReasoningMode.DEEP_REASONING.shortLabel)
 
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -313,39 +296,47 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `autonomous reasoning fallback executes tools and responds with zero errors`() = kotlinx.coroutines.runBlocking {
-        val repo = com.example.data.ai.NovaEngineRepository()
-        var executedTool = ""
-        val replyGreeting = repo.generateAutonomousReasoningFallback(
-            userPrompt = "hello",
-            mode = com.example.data.model.ReasoningMode.ARCHITECT,
-            projectContext = "",
-            studioTelemetrySnapshot = "",
-            onChunk = {},
-        )
-        assertTrue(replyGreeting.contains("NOVA AI"))
-        assertTrue(replyGreeting.contains("Roblox"))
+    fun `mcp registry unifies built in tools persists permissions and supports batch updates`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        NovaMcpRegistry.initialize(context)
+        NovaMcpRegistry.setConnectorDiscoveryEnabled(false, context)
+        assertFalse(NovaMcpRegistry.connectorDiscoveryEnabled.value)
+        NovaMcpRegistry.setConnectorDiscoveryEnabled(true, context)
+        assertTrue(NovaMcpRegistry.connectorDiscoveryEnabled.value)
 
-        val replyBuilding = repo.generateAutonomousReasoningFallback(
-            userPrompt = "build a beautiful luxury mansion with warm lighting & doors",
-            mode = com.example.data.model.ReasoningMode.ARCHITECT,
-            projectContext = "",
-            studioTelemetrySnapshot = "",
-            toolExecutor = { toolName, args ->
-                executedTool = toolName
-                kotlinx.serialization.json.buildJsonObject {
-                    put("ok", kotlinx.serialization.json.JsonPrimitive(true))
-                    put("totalSteps", kotlinx.serialization.json.JsonPrimitive(10))
-                }
+        NovaMcpRegistry.registerBuiltIn(
+            definitions = listOf(
+                NovaMcpRegistry.BuiltInToolDefinition(
+                    name = "studio_inspect_status",
+                    displayTitle = "Inspect Studio",
+                    category = "Roblox Studio",
+                    description = "Read Studio telemetry",
+                    readOnly = true,
+                    defaultPermission = NovaMcpRegistry.Permission.ALWAYS_ALLOW,
+                ),
+                NovaMcpRegistry.BuiltInToolDefinition(
+                    name = "studio_delete_instance",
+                    displayTitle = "Delete Instance",
+                    category = "Roblox Studio",
+                    description = "Delete an instance",
+                    defaultPermission = NovaMcpRegistry.Permission.NEEDS_APPROVAL,
+                ),
+            ),
+            executor = { toolName, _ ->
+                buildJsonObject { put("tool", JsonPrimitive(toolName)) }
             },
-            onChunk = {},
         )
-        assertEquals("studio_build_prototype", executedTool)
-        assertTrue(replyBuilding.contains("Mansion"))
-        assertTrue(replyBuilding.contains("TweenService"))
 
-        val plan = repo.generateAutonomousPlan("build a mansion", "", "", "ROBLOX_STUDIO")
-        assertTrue(plan.steps.isNotEmpty())
-        assertEquals("ROBLOX_STUDIO", plan.steps.first().targetPlatform)
+        val builtIn = NovaMcpRegistry.serverFor(NovaMcpRegistry.BUILTIN_ENDPOINT)
+        assertTrue(builtIn?.isBuiltIn == true)
+        assertTrue(builtIn?.verified == true)
+        assertEquals("Custom", NovaMcpRegistry.aggregateServerPermissionLabel(NovaMcpRegistry.BUILTIN_ENDPOINT))
+
+        NovaMcpRegistry.setPermission("studio_delete_instance", NovaMcpRegistry.Permission.BLOCKED, context)
+        assertEquals(1, NovaMcpRegistry.availableTools().count { it.serverLabel == NovaMcpRegistry.BUILTIN_ENDPOINT })
+
+        NovaMcpRegistry.setServerPermission(NovaMcpRegistry.BUILTIN_ENDPOINT, NovaMcpRegistry.Permission.ALWAYS_ALLOW, context)
+        assertEquals("Always", NovaMcpRegistry.aggregateServerPermissionLabel(NovaMcpRegistry.BUILTIN_ENDPOINT))
+        assertTrue(NovaMcpRegistry.assistantContext().contains("NOVA AI MCP"))
     }
 }

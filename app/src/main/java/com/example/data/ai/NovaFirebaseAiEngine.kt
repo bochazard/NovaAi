@@ -121,12 +121,19 @@ class NovaFirebaseAiEngine {
                     buildJsonObject { put("error", JsonPrimitive("Unknown or blocked MCP tool.")) }
                 } else if (NovaMcpRegistry.permission(target.exposedName) != NovaMcpRegistry.Permission.ALWAYS_ALLOW) {
                     buildJsonObject {
-                        put("error", JsonPrimitive("Approval required. This tool was NOT executed. Ask the user to set this tool to Always allow in NOVA Connectors, or cancel the action."))
+                        put("error", JsonPrimitive("Approval required. This tool was NOT executed. Ask the user to set '${target.displayTitle}' to Always in Connectors, or cancel the action."))
                         put("permission", JsonPrimitive(NovaMcpRegistry.permission(target.exposedName).name))
                     }
                 } else {
+                    val callArgs = kotlinx.serialization.json.JsonObject(call.args)
+                    onStatus("Running MCP tool: ${target.displayTitle}…")
                     runCatching {
-                        target.client.callTool(target.remoteName, kotlinx.serialization.json.JsonObject(call.args))
+                        val localExec = target.localExecutor
+                        when {
+                            localExec != null -> localExec.invoke(callArgs)
+                            target.client != null -> target.client.callTool(target.remoteName, callArgs)
+                            else -> error("Connector transport is unavailable for ${target.remoteName}.")
+                        }
                     }.fold(
                         onSuccess = { value ->
                             buildJsonObject { put("result", value) }

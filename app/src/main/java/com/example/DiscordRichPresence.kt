@@ -12,6 +12,12 @@ internal object DiscordRichPresence {
     @Volatile
     private var started = false
 
+    @Volatile
+    private var lastDetails: String = "Using NOVA AI"
+
+    @Volatile
+    private var lastState: String = "NOVA AI • Android"
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val callbackLoop = object : Runnable {
         override fun run() {
@@ -23,17 +29,22 @@ internal object DiscordRichPresence {
     }
 
     fun initialize(activity: Activity) {
-        if (!BuildConfig.DISCORD_SOCIAL_SDK_AVAILABLE || started) return
+        if (!BuildConfig.DISCORD_SOCIAL_SDK_AVAILABLE) return
+        if (started) {
+            onResume(activity)
+            return
+        }
 
         runCatching {
             val sdkInit = Class.forName("com.discord.socialsdk.DiscordSocialSdkInit")
             sdkInit.getMethod("setEngineActivity", Activity::class.java).invoke(null, activity)
+            runCatching { System.loadLibrary("discord_partner_sdk") }
             System.loadLibrary("nova_discord")
             nativeInitialize()
             started = true
             mainHandler.removeCallbacks(callbackLoop)
             mainHandler.post(callbackLoop)
-            update("Using NOVA AI", "NOVA AI • Android")
+            update(lastDetails, lastState)
             Log.i(TAG, "Discord Rich Presence initialized")
         }.onFailure {
             started = false
@@ -41,7 +52,24 @@ internal object DiscordRichPresence {
         }
     }
 
+    fun onResume(activity: Activity) {
+        if (!BuildConfig.DISCORD_SOCIAL_SDK_AVAILABLE) return
+        if (!started) {
+            initialize(activity)
+            return
+        }
+        runCatching {
+            val sdkInit = Class.forName("com.discord.socialsdk.DiscordSocialSdkInit")
+            sdkInit.getMethod("setEngineActivity", Activity::class.java).invoke(null, activity)
+            nativeUpdate(lastDetails, lastState)
+        }.onFailure {
+            Log.w(TAG, "Discord Rich Presence resume sync failed", it)
+        }
+    }
+
     fun update(details: String, state: String = "NOVA AI • Android") {
+        lastDetails = details
+        lastState = state
         if (!started) return
         runCatching { nativeUpdate(details, state) }
             .onFailure { Log.w(TAG, "Discord Rich Presence update failed", it) }

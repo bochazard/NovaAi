@@ -151,7 +151,7 @@ private val novaDestinations = listOf(
     ),
     NovaNavDestination(
         route = ROUTE_MCP,
-        label = "Connect Plugin",
+        label = "Connectors (MCP)",
         selectedIcon = Icons.Rounded.Hub,
         unselectedIcon = Icons.Outlined.Hub,
         testTag = "nav_mcp",
@@ -187,6 +187,11 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        DiscordRichPresence.onResume(this)
     }
 
     override fun onDestroy() {
@@ -353,14 +358,17 @@ private fun NovaAuthenticatedShell(
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: ROUTE_ENGINE
-    LaunchedEffect(currentRoute) {
+    LaunchedEffect(currentRoute, selectedMode) {
         val details = when (currentRoute) {
-            ROUTE_STUDIO -> "Building in Studio"
-            ROUTE_MCP -> "Using MCP Hub"
+            ROUTE_STUDIO -> "Building in Roblox Studio"
+            ROUTE_MCP -> "Managing MCP Connectors"
             ROUTE_WORKSPACE -> "Managing Workspaces"
             else -> "Chatting with NOVA"
         }
-        DiscordRichPresence.update(details)
+        DiscordRichPresence.update(
+            details = details,
+            state = "NOVA AI • ${selectedMode.shortLabel}",
+        )
     }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
@@ -417,7 +425,7 @@ private fun NovaAuthenticatedShell(
                                 Text(
                                     text = when (currentRoute) {
                                         ROUTE_STUDIO -> "Roblox Connect"
-                                        ROUTE_MCP -> "Connect Plugin"
+                                        ROUTE_MCP -> "Connectors"
                                         ROUTE_WORKSPACE -> "Workspace"
                                         else -> "NOVA"
                                     },

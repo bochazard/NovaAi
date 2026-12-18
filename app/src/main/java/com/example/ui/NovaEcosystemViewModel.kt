@@ -4,8 +4,11 @@ import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.ai.NovaFirebaseAiEngine
 import com.example.data.firestore.NovaWorkspaceRepository
+import com.example.data.mcp.NovaMcpClient
+import com.example.data.mcp.NovaMcpRegistry
 import com.example.data.model.AuditChannel
 import com.example.data.model.AuditStatus
 import com.example.data.model.AutonomousPlan
@@ -29,6 +32,7 @@ import com.example.data.remote.RobloxConnectionStore
 import com.example.data.remote.RobloxOAuthHelper
 import com.example.data.routing.ExecutionChannel
 import com.example.data.routing.NovaExecutionRouter
+import com.example.data.templates.NovaEcosystemAssets
 import com.example.security.AppCheckDiagnostics
 import com.example.security.enableDeviceDebugTokenMode
 import com.example.security.saveCustomDebugToken
@@ -229,6 +233,11 @@ class NovaEcosystemViewModel(
         )
 
     init {
+        appContext?.let { ctx ->
+            NovaMcpRegistry.initialize(ctx)
+            reconnectSavedExternalConnectors(ctx)
+        }
+        registerBuiltInMcpTools()
         if (workspaceRepo != null) {
             viewModelScope.launch {
                 workspaceRepo.ensureDefaultProject(currentUserId).onSuccess { id ->
@@ -242,6 +251,230 @@ class NovaEcosystemViewModel(
         }
         refreshBackendTelemetry()
         refreshAppCheckDiagnostics(forceRefresh = false)
+    }
+
+    private fun reconnectSavedExternalConnectors(context: Context) {
+        val saved = NovaMcpRegistry.savedEndpoints(context)
+        if (saved.isEmpty()) return
+        viewModelScope.launch {
+            saved.forEach { endpoint ->
+                if (NovaMcpRegistry.serverFor(endpoint) == null) {
+                    runCatching {
+                        val client = NovaMcpRegistry.clientFor(endpoint) ?: NovaMcpClient(endpoint)
+                        val connection = client.connect()
+                        NovaMcpRegistry.register(endpoint, client, connection)
+                    }.onFailure { err ->
+                        Log.w(TAG, "Deferred reconnect needed for $endpoint: ${err.message}")
+                    }
+                }
+            }
+        }
+    }
+
+    fun registerBuiltInMcpTools() {
+        val builtInDefinitions = buildBuiltInMcpToolDefinitions()
+        NovaMcpRegistry.registerBuiltIn(
+            endpoint = NovaMcpRegistry.BUILTIN_ENDPOINT,
+            name = "NOVA AI MCP",
+            version = BuildConfig.VERSION_NAME,
+            definitions = builtInDefinitions,
+        ) { toolName, args ->
+            val project = activeProject() ?: localProjects.value.first()
+            val assetToolNames = NovaEcosystemAssets.mcpTools.map { it.name }.toSet()
+            if (toolName in assetToolNames) {
+                executeNovaChatTool(
+                    project = project,
+                    toolName = "mcp_dispatch_tool",
+                    args = buildJsonObject {
+                        put("toolName", toolName)
+                        put("argumentsJson", args.toString())
+                    },
+                )
+            } else {
+                executeNovaChatTool(
+                    project = project,
+                    toolName = toolName,
+                    args = args,
+                    onProgress = { status ->
+                        _engineStreamState.value = EngineStreamState.Streaming(status)
+                    },
+                )
+            }
+        }
+    }
+
+    private fun buildBuiltInMcpToolDefinitions(): List<NovaMcpRegistry.BuiltInToolDefinition> {
+        fun schemaOf(
+            props: Map<String, Pair<String, String>>,
+            required: List<String> = emptyList(),
+        ): JsonObject = buildJsonObject {
+            put("type", "object")
+            put("properties", buildJsonObject {
+                props.forEach { (key, spec) ->
+                    put(key, buildJsonObject {
+                        put("type", spec.first)
+                        put("description", spec.second)
+                    })
+                }
+            })
+            if (required.isNotEmpty()) {
+                putJsonArray("required") { required.forEach { add(JsonPrimitive(it)) } }
+            }
+        }
+
+        val coreStudioTools = listOf(
+            NovaMcpRegistry.BuiltInToolDefinition(
+                name = "studio_build_prototype",
+                displayTitle = "Build complete Roblox Studio prototype",
+                category = "Roblox Studio",
+                description = "Queue an ordered batch of scripts, parts, lights, and models into Roblox Studio via NOVA CONNECT.",
+                inputSchema = schemaOf(
+                    props = mapOf(
+                        "prototypeName" to ("string" to "Short name for the Studio prototype"),
+                        "architecturePlan" to ("string" to "Concise summary of the prototype architecture"),
+                        "stepsJson" to ("string" to "JSON array of build step objects"),
+                    ),
+                    required = listOf("prototypeName", "stepsJson"),
+                ),
+            ),
+            NovaMcpRegistry.BuiltInToolDefinition(
+                name = "studio_create_or_update_script",
+                displayTitle = "Create or update Luau script in Studio",
+                category = "Roblox Studio",
+                description = "Create or update a Script, LocalScript, or ModuleScript inside Roblox Studio.",
+                inputSchema = schemaOf(
+                    props = mapOf(
+                        "targetPath" to ("string" to "Service path such as ServerScriptService or StarterPlayer.StarterPlayerScripts"),
+                        "name" to ("string" to "Script instance name"),
+                        "className" to ("string" to "Script, LocalScript, or ModuleScript"),
+                        "source" to ("string" to "Complete valid Luau source code"),
+                    ),
+                    required = listOf("targetPath", "name", "source"),
+                ),
+            ),
+            NovaMcpRegistry.BuiltInToolDefinition(
+                name = "studio_create_instance",
+                displayTitle = "Create Roblox Studio instance",
+                category = "Roblox Studio",
+                description = "Create a Part, Model, Folder, RemoteEvent, Light, UI element, or other allowed Instance in Studio.",
+                inputSchema = schemaOf(
+                    props = mapOf(
+                        "targetPath" to ("string" to "Parent service or instance path"),
+                        "name" to ("string" to "New instance name"),
+                        "className" to ("string" to "Roblox Instance class name"),
+                        "propertiesJson" to ("string" to "JSON object of instance properties"),
+                    ),
+                    required = listOf("targetPath", "name", "className"),
+                ),
+            ),
+            NovaMcpRegistry.BuiltInToolDefinition(
+                name = "studio_set_properties",
+                displayTitle = "Update Roblox instance properties",
+                category = "Roblox Studio",
+                description = "Update Size, Position, Color, Material, Anchored, or other properties on an existing Studio instance.",
+                inputSchema = schemaOf(
+                    props = mapOf(
+                        "targetPath" to ("string" to "Dot-separated path to target instance"),
+                        "propertiesJson" to ("string" to "JSON object of properties to apply"),
+                    ),
+                    required = listOf("targetPath", "propertiesJson"),
+                ),
+            ),
+            NovaMcpRegistry.BuiltInToolDefinition(
+                name = "studio_delete_instance",
+                displayTitle = "Delete Roblox Studio instance",
+                category = "Roblox Studio",
+                description = "Remove an instance from Roblox Studio (destructive action requiring confirmation).",
+                inputSchema = schemaOf(
+                    props = mapOf(
+                        "targetPath" to ("string" to "Parent path of the instance"),
+                        "name" to ("string" to "Name of the instance to remove"),
+                        "confirmDestructive" to ("boolean" to "Must be true to confirm deletion"),
+                    ),
+                    required = listOf("targetPath", "name", "confirmDestructive"),
+                ),
+                defaultPermission = NovaMcpRegistry.Permission.NEEDS_APPROVAL,
+            ),
+            NovaMcpRegistry.BuiltInToolDefinition(
+                name = "studio_inspect_status",
+                displayTitle = "Inspect Roblox Studio connection & queue",
+                category = "Roblox Studio",
+                description = "Read live NOVA CONNECT plugin heartbeat, active Studio place, queued operations, and linked Roblox account.",
+                inputSchema = schemaOf(props = emptyMap()),
+                readOnly = true,
+            ),
+            NovaMcpRegistry.BuiltInToolDefinition(
+                name = "studio_sync_workspace",
+                displayTitle = "Sync workspace context to Studio bridge",
+                category = "Roblox Studio",
+                description = "Push active NOVA workspace context and linked Roblox identity to the Studio backend bridge.",
+                inputSchema = schemaOf(props = emptyMap()),
+            ),
+            NovaMcpRegistry.BuiltInToolDefinition(
+                name = "connect_roblox_account",
+                displayTitle = "Verify and link Roblox account & place",
+                category = "Roblox Identity",
+                description = "Verify a public Roblox username and optional Place ID for this workspace.",
+                inputSchema = schemaOf(
+                    props = mapOf(
+                        "username" to ("string" to "Public Roblox username"),
+                        "placeId" to ("string" to "Optional numeric Roblox Place ID"),
+                    ),
+                    required = listOf("username"),
+                ),
+            ),
+            NovaMcpRegistry.BuiltInToolDefinition(
+                name = "workspace_update_memory",
+                displayTitle = "Update persistent project memory",
+                category = "Workspace Memory",
+                description = "Persist updated architectural notes and workspace summary in NOVA AI.",
+                inputSchema = schemaOf(
+                    props = mapOf(
+                        "contextSummary" to ("string" to "Updated persistent workspace context"),
+                        "description" to ("string" to "Optional project description"),
+                    ),
+                    required = listOf("contextSummary"),
+                ),
+            ),
+            NovaMcpRegistry.BuiltInToolDefinition(
+                name = "mcp_dispatch_tool",
+                displayTitle = "Dispatch NOVA Backend MCP operation",
+                category = "NOVA Backend",
+                description = "Dispatch a named operation to the configured NOVA Backend MCP bridge.",
+                inputSchema = schemaOf(
+                    props = mapOf(
+                        "toolName" to ("string" to "Backend MCP tool name"),
+                        "argumentsJson" to ("string" to "JSON object of tool arguments"),
+                    ),
+                    required = listOf("toolName"),
+                ),
+            ),
+        )
+
+        val ecosystemTools = NovaEcosystemAssets.mcpTools.map { spec ->
+            NovaMcpRegistry.BuiltInToolDefinition(
+                name = spec.name,
+                displayTitle = when (spec.name) {
+                    "nova_prompt" -> "Send engineering reasoning prompt"
+                    "nova_codebase_analyze" -> "Analyze codebase & audit security"
+                    "nova_api_orchestrate" -> "Orchestrate external backend APIs"
+                    "nova_verify_system" -> "Verify system tests & invariants"
+                    "nova_studio_telemetry_read" -> "Read Studio telemetry & queue"
+                    "nova_project_sync" -> "Synchronize workspace memory across clients"
+                    else -> spec.name
+                },
+                category = spec.category,
+                description = spec.description,
+                inputSchema = schemaOf(
+                    props = spec.requiredParams.associateWith { param ->
+                        "string" to "Required parameter: $param"
+                    },
+                    required = spec.requiredParams,
+                ),
+                readOnly = spec.name == "nova_studio_telemetry_read",
+            )
+        }
+        return coreStudioTools + ecosystemTools
     }
 
     fun refreshAppCheckDiagnostics(forceRefresh: Boolean = false) {

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Button
@@ -72,7 +73,6 @@ import com.example.R
 import com.example.ui.components.novaGeminiAuroraBrush
 import com.example.ui.theme.NovaAbyss
 import com.example.ui.theme.NovaCyanAccent
-import com.example.ui.theme.NovaEmerald
 import com.example.ui.theme.NovaLavenderGlow
 import com.example.ui.theme.NovaObsidian
 import com.example.ui.theme.NovaOutline
@@ -95,6 +95,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
+private const val OEM_FAST_CANCEL_THRESHOLD_MS = 2500L
+
 private tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
@@ -112,6 +114,44 @@ private fun resolveDefaultWebClientId(context: Context): String? {
         if (resolved != null) return resolved
     }
     return "479900078060-inndgqvr989j3jcov4sn0gpabk46efvs.apps.googleusercontent.com"
+}
+
+private suspend fun completeFirebaseCredentialSignIn(cred: androidx.credentials.Credential) {
+    if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+        val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+        Firebase.auth.signInWithCredential(
+            GoogleAuthProvider.getCredential(token, null)
+        ).await()
+    } else {
+        error("Unexpected credential type received.")
+    }
+}
+
+private suspend fun launchGoogleBrowserOAuth(activity: Activity) {
+    val pending = Firebase.auth.pendingAuthResult
+    if (pending != null) {
+        pending.await()
+        return
+    }
+    val provider = OAuthProvider.newBuilder("google.com")
+        .addCustomParameter("prompt", "select_account")
+        .build()
+    Firebase.auth.startActivityForSignInWithProvider(activity, provider).await()
+}
+
+private fun formatGoogleAuthError(error: Throwable): String {
+    val msg = error.localizedMessage.orEmpty()
+    return when {
+        msg.contains("10:", ignoreCase = true) ||
+            msg.contains("DEVELOPER_ERROR", ignoreCase = true) ||
+            msg.contains("12500", ignoreCase = true) ->
+            "Google Sign-In configuration mismatch (SHA-1 / OAuth client). Ensure the APK was signed with the registered debug.keystore or use 'Sign in with Browser (Google)' below."
+        msg.contains("canceled", ignoreCase = true) ||
+            msg.contains("cancelled", ignoreCase = true) ->
+            "Google Sign-In was cancelled before completion. Tap 'Sign in with Browser (Google)' if your device blocks the native credential sheet."
+        msg.isNotBlank() -> msg
+        else -> "Google Sign-In failed. Ensure a Google account or browser is available and try again."
+    }
 }
 
 fun attemptAutoSignIn(
@@ -133,27 +173,34 @@ fun attemptAutoSignIn(
         onUnauthenticated()
         return
     }
-    val clientId = resolveDefaultWebClientId(context) ?: run {
-        onUnauthenticated()
-        return
-    }
-    val googleIdOption = GetGoogleIdOption.Builder()
-        .setFilterByAuthorizedAccounts(true)
-        .setServerClientId(clientId)
-        .setAutoSelectEnabled(true)
-        .build()
-    val request = GetCredentialRequest.Builder()
-        .addCredentialOption(googleIdOption)
-        .build()
 
     scope.launch {
         try {
+            val pending = Firebase.auth.pendingAuthResult
+            if (pending != null) {
+                pending.await()
+                if (Firebase.auth.currentUser != null) {
+                    onAuthSuccess()
+                    return@launch
+                }
+            }
+            val clientId = resolveDefaultWebClientId(context)
+            if (clientId == null) {
+                onUnauthenticated()
+                return@launch
+            }
+            val googleIdOption = GetGoogleIdOption.Builder()
+                .setFilterByAuthorizedAccounts(true)
+                .setServerClientId(clientId)
+                .setAutoSelectEnabled(true)
+                .build()
+            val request = GetCredentialRequest.Builder()
+                .addCredentialOption(googleIdOption)
+                .build()
+
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(
-                    GoogleAuthProvider.getCredential(token, null)
-                ).await()
+                completeFirebaseCredentialSignIn(cred)
                 onAuthSuccess()
             } else {
                 onUnauthenticated()
@@ -162,6 +209,33 @@ fun attemptAutoSignIn(
             throw e
         } catch (_: Exception) {
             onUnauthenticated()
+        }
+    }
+}
+
+fun onGoogleBrowserSignInClicked(
+    context: Context,
+    onAuthSuccess: () -> Unit,
+    onAuthError: (String) -> Unit,
+    scope: CoroutineScope,
+) {
+    if (FirebaseApp.getApps(context).isEmpty()) {
+        onAuthError("Firebase configuration (google-services.json) is not bundled in this APK.")
+        return
+    }
+    val activity = context.findActivity() ?: run {
+        onAuthError("Unable to launch Google Sign-In without an Activity context.")
+        return
+    }
+    scope.launch {
+        try {
+            launchGoogleBrowserOAuth(activity)
+            onAuthSuccess()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("Auth", "Browser Google OAuth failed", e)
+            onAuthError(formatGoogleAuthError(e))
         }
     }
 }
@@ -186,56 +260,80 @@ fun onGoogleSignInClicked(
         onAuthError("Google Sign-In configuration missing: default_web_client_id not found.")
         return
     }
-    val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-    val request = GetCredentialRequest.Builder()
-        .addCredentialOption(signInOption)
-        .build()
 
     scope.launch {
+        val startMs = System.currentTimeMillis()
         try {
-            val cred = credentialManager.getCredential(activity, request).credential
-            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(
-                    GoogleAuthProvider.getCredential(token, null)
-                ).await()
+            val pending = Firebase.auth.pendingAuthResult
+            if (pending != null) {
+                pending.await()
                 onAuthSuccess()
-            } else {
-                onAuthError("Unexpected credential type received.")
+                return@launch
             }
+            val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+            val request = GetCredentialRequest.Builder()
+                .addCredentialOption(signInOption)
+                .build()
+            val cred = credentialManager.getCredential(activity, request).credential
+            completeFirebaseCredentialSignIn(cred)
+            onAuthSuccess()
         } catch (e: GetCredentialCancellationException) {
-            Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            val elapsedMs = System.currentTimeMillis() - startMs
+            if (elapsedMs < OEM_FAST_CANCEL_THRESHOLD_MS) {
+                // HyperOS/MIUI & some OEM ROMs immediately cancel CredentialManager's overlay.
+                // Automatically fall back to GetGoogleIdOption then browser Firebase OAuth.
+                Log.w("Auth", "CredentialManager cancelled rapidly (${elapsedMs}ms); falling back to Firebase Google OAuth", e)
+                runSecondChanceGoogleSignIn(activity, credentialManager, clientId, onAuthSuccess, onAuthError)
+            } else {
+                Log.w("Auth", "Google Sign-In flow cancelled by user after ${elapsedMs}ms", e)
+                onAuthCancelled()
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: GetCredentialException) {
-            Log.w("Auth", "CredentialManager failed (${e.type}); falling back to Firebase Google OAuth", e)
-            try {
-                val pending = Firebase.auth.pendingAuthResult
-                if (pending != null) {
-                    pending.await()
-                    onAuthSuccess()
-                    return@launch
-                }
-                val provider = OAuthProvider.newBuilder("google.com")
-                    .addCustomParameter("prompt", "select_account")
-                    .build()
-                Firebase.auth.startActivityForSignInWithProvider(activity, provider).await()
-                onAuthSuccess()
-            } catch (fallbackCancel: CancellationException) {
-                throw fallbackCancel
-            } catch (fallbackErr: Exception) {
-                Log.e("Auth", "Firebase Google OAuth fallback failed", fallbackErr)
-                onAuthError(
-                    fallbackErr.localizedMessage
-                        ?: e.localizedMessage
-                        ?: "Google Sign-In failed. Ensure Google sign-in is enabled and a Google account is available."
-                )
-            }
+            Log.w("Auth", "CredentialManager failed (${e.type}); falling back to Google ID / Browser OAuth", e)
+            runSecondChanceGoogleSignIn(activity, credentialManager, clientId, onAuthSuccess, onAuthError)
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Sign-in failed. Please try again.")
+            onAuthError(formatGoogleAuthError(e))
         }
+    }
+}
+
+private suspend fun runSecondChanceGoogleSignIn(
+    activity: Activity,
+    credentialManager: CredentialManager,
+    clientId: String,
+    onAuthSuccess: () -> Unit,
+    onAuthError: (String) -> Unit,
+) {
+    try {
+        val googleIdOption = GetGoogleIdOption.Builder()
+            .setFilterByAuthorizedAccounts(false)
+            .setServerClientId(clientId)
+            .setAutoSelectEnabled(false)
+            .build()
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(googleIdOption)
+            .build()
+        val cred = credentialManager.getCredential(activity, request).credential
+        completeFirebaseCredentialSignIn(cred)
+        onAuthSuccess()
+        return
+    } catch (e: CancellationException) {
+        throw e
+    } catch (secondaryErr: Exception) {
+        Log.w("Auth", "Secondary CredentialManager attempt failed; launching browser OAuth", secondaryErr)
+    }
+
+    try {
+        launchGoogleBrowserOAuth(activity)
+        onAuthSuccess()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (fallbackErr: Exception) {
+        Log.e("Auth", "Firebase Google Browser OAuth failed", fallbackErr)
+        onAuthError(formatGoogleAuthError(fallbackErr))
     }
 }
 
@@ -317,7 +415,6 @@ fun AuthScreen(
             verticalArrangement = Arrangement.spacedBy(18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Gemini-inspired compact emblem & gradient hero
             Surface(
                 shape = CircleShape,
                 color = NovaSurface,
@@ -495,6 +592,39 @@ fun AuthScreen(
                                 )
                             }
                         }
+
+                        OutlinedButton(
+                            onClick = {
+                                errorMessage = null
+                                isSigningIn = true
+                                onGoogleBrowserSignInClicked(
+                                    context = context,
+                                    onAuthSuccess = {
+                                        isSigningIn = false
+                                        onAuthSuccess()
+                                    },
+                                    onAuthError = { msg ->
+                                        isSigningIn = false
+                                        errorMessage = msg
+                                    },
+                                    scope = scope,
+                                )
+                            },
+                            enabled = !isSigningIn && !isAutoChecking,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("google_browser_sign_in_button"),
+                            shape = RoundedCornerShape(99.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.OpenInBrowser,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Sign in with Browser (Google)")
+                        }
                     } else {
                         Button(
                             onClick = onEnterStandaloneMode,
@@ -519,7 +649,7 @@ fun AuthScreen(
 
                         OutlinedButton(
                             onClick = {
-                                errorMessage = "AI Studio strips google-services.json when pushing to GitHub. To enable Google Sign-In in GitHub APK releases: open your GitHub repo -> Settings -> Secrets and variables -> Actions -> add GOOGLE_SERVICES_JSON (paste your google-services.json) and optionally DEBUG_KEYSTORE_BASE64, then re-run the workflow."
+                                errorMessage = "To enable Google Sign-In in GitHub APK releases: open your GitHub repo -> Settings -> Secrets and variables -> Actions -> ensure google-services.json and DEBUG_KEYSTORE_BASE64 are present, then run the Android Test Build workflow."
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
