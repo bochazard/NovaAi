@@ -96,6 +96,7 @@ fun McpHubScreen(
     var mcpConnection by remember { mutableStateOf<NovaMcpClient.Connection?>(null) }
     var mcpConnecting by remember { mutableStateOf(false) }
     var mcpError by remember { mutableStateOf<String?>(null) }
+    var permissionRevision by remember { mutableStateOf(0) }
     val isConnectingOrAnalyzing = backendState.isRefreshing || studioAnalysisState is UiState.Loading
     val manifestReachable = backendState.manifest?.reachable == true
 
@@ -189,16 +190,20 @@ fun McpHubScreen(
                     mcpConnection?.let { connection ->
                         Text("Connected • ${connection.tools.size} tools discovered", color = NovaEmerald, fontWeight = FontWeight.SemiBold)
                         Text("Tool permissions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("Always allow runs tools automatically. Ask and Block keep them out of automatic execution.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        permissionRevision
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(onClick = {
                                 NovaMcpRegistry.allTools().filter { it.serverLabel == universalEndpoint.trim() }.forEach {
                                     NovaMcpRegistry.setPermission(it.exposedName, NovaMcpRegistry.Permission.ALWAYS_ALLOW)
                                 }
+                                permissionRevision++
                             }) { Text("Always allow all") }
                             OutlinedButton(onClick = {
                                 NovaMcpRegistry.allTools().filter { it.serverLabel == universalEndpoint.trim() }.forEach {
                                     NovaMcpRegistry.setPermission(it.exposedName, NovaMcpRegistry.Permission.NEEDS_APPROVAL)
                                 }
+                                permissionRevision++
                             }) { Text("Ask each time") }
                         }
                         connection.tools.forEach { tool ->
@@ -211,9 +216,9 @@ fun McpHubScreen(
                                 if (tool.description.isNotBlank()) Text(tool.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("Permission: " + permission.name.replace('_', ' '), color = NovaVioletBright, style = MaterialTheme.typography.labelSmall)
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    OutlinedButton(onClick = { exposed?.let { NovaMcpRegistry.setPermission(it, NovaMcpRegistry.Permission.ALWAYS_ALLOW) } }) { Text("Always") }
-                                    OutlinedButton(onClick = { exposed?.let { NovaMcpRegistry.setPermission(it, NovaMcpRegistry.Permission.NEEDS_APPROVAL) } }) { Text("Ask") }
-                                    OutlinedButton(onClick = { exposed?.let { NovaMcpRegistry.setPermission(it, NovaMcpRegistry.Permission.BLOCKED) } }) { Text("Block") }
+                                    OutlinedButton(onClick = { exposed?.let { NovaMcpRegistry.setPermission(it, NovaMcpRegistry.Permission.ALWAYS_ALLOW) }; permissionRevision++ }) { Text("Always") }
+                                    OutlinedButton(onClick = { exposed?.let { NovaMcpRegistry.setPermission(it, NovaMcpRegistry.Permission.NEEDS_APPROVAL) }; permissionRevision++ }) { Text("Ask") }
+                                    OutlinedButton(onClick = { exposed?.let { NovaMcpRegistry.setPermission(it, NovaMcpRegistry.Permission.BLOCKED) }; permissionRevision++ }) { Text("Block") }
                                 }
                             }
                         }
