@@ -10,11 +10,12 @@ import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.Tool
 import com.example.data.mcp.NovaMcpRegistry
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import com.google.firebase.ai.type.content
-import kotlinx.coroutines.flow.collect
 
 /** Cloud-backed NOVA inference through Firebase AI Logic. */
 class NovaFirebaseAiEngine {
