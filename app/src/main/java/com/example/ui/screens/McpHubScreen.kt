@@ -98,6 +98,23 @@ fun McpHubScreen(
         if (enabled) endpoints.add(endpoint) else endpoints.remove(endpoint)
         savedConnectors.edit().putStringSet("endpoints", endpoints).apply()
     }
+    fun restoreConnectorPermissions(endpoint: String) {
+        NovaMcpRegistry.allTools().filter { it.serverLabel == endpoint }.forEach { tool ->
+            val saved = savedConnectors.getString("permission:${tool.exposedName}", null)
+            val permission = saved?.let { runCatching { NovaMcpRegistry.Permission.valueOf(it) }.getOrNull() }
+            if (permission != null) NovaMcpRegistry.setPermission(tool.exposedName, permission)
+        }
+    }
+    fun saveToolPermission(exposedName: String, permission: NovaMcpRegistry.Permission) {
+        NovaMcpRegistry.setPermission(exposedName, permission)
+        savedConnectors.edit().putString("permission:${exposedName}", permission.name).apply()
+    }
+    fun saveServerPermission(endpoint: String, permission: NovaMcpRegistry.Permission) {
+        NovaMcpRegistry.setServerPermission(endpoint, permission)
+        NovaMcpRegistry.allTools().filter { it.serverLabel == endpoint }.forEach {
+            savedConnectors.edit().putString("permission:${it.exposedName}", permission.name).apply()
+        }
+    }
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     var universalEndpoint by remember { mutableStateOf("https://web.rustudio.org/__mcp/02da3b8deb1ae6da") }
@@ -190,6 +207,7 @@ fun McpHubScreen(
                                             try {
                                                 val connection = client.connect()
                                                 NovaMcpRegistry.register(endpoint, client, connection)
+                                                restoreConnectorPermissions(endpoint)
                                                 persistConnector(endpoint, true)
                                                 permissionRevision++
                                                 mcpConnection = connection
@@ -259,6 +277,7 @@ fun McpHubScreen(
                                             val client = NovaMcpRegistry.clientFor(server.endpoint) ?: NovaMcpClient(server.endpoint)
                                             val connection = client.connect()
                                             NovaMcpRegistry.register(server.endpoint, client, connection)
+                                            restoreConnectorPermissions(server.endpoint)
                                             mcpConnection = connection
                                             permissionRevision++
                                         } catch (error: Throwable) {
@@ -278,9 +297,9 @@ fun McpHubScreen(
                             }
                             Text("Set all tools", fontWeight = FontWeight.SemiBold)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedButton(onClick = { NovaMcpRegistry.setServerPermission(server.endpoint, NovaMcpRegistry.Permission.ALWAYS_ALLOW); permissionRevision++ }) { Text("Always allow") }
-                                OutlinedButton(onClick = { NovaMcpRegistry.setServerPermission(server.endpoint, NovaMcpRegistry.Permission.NEEDS_APPROVAL); permissionRevision++ }) { Text("Ask") }
-                                OutlinedButton(onClick = { NovaMcpRegistry.setServerPermission(server.endpoint, NovaMcpRegistry.Permission.BLOCKED); permissionRevision++ }) { Text("Block all") }
+                                OutlinedButton(onClick = { saveServerPermission(server.endpoint, NovaMcpRegistry.Permission.ALWAYS_ALLOW); permissionRevision++ }) { Text("Always allow") }
+                                OutlinedButton(onClick = { saveServerPermission(server.endpoint, NovaMcpRegistry.Permission.NEEDS_APPROVAL); permissionRevision++ }) { Text("Ask") }
+                                OutlinedButton(onClick = { saveServerPermission(server.endpoint, NovaMcpRegistry.Permission.BLOCKED); permissionRevision++ }) { Text("Block all") }
                             }
                             serverTools.forEach { tool ->
                                 val permission = NovaMcpRegistry.permission(tool.exposedName)
@@ -294,9 +313,9 @@ fun McpHubScreen(
                                             NovaMcpRegistry.Permission.BLOCKED -> MaterialTheme.colorScheme.error
                                         })
                                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                            OutlinedButton(onClick = { NovaMcpRegistry.setPermission(tool.exposedName, NovaMcpRegistry.Permission.ALWAYS_ALLOW); permissionRevision++ }) { Text("Always") }
-                                            OutlinedButton(onClick = { NovaMcpRegistry.setPermission(tool.exposedName, NovaMcpRegistry.Permission.NEEDS_APPROVAL); permissionRevision++ }) { Text("Ask") }
-                                            OutlinedButton(onClick = { NovaMcpRegistry.setPermission(tool.exposedName, NovaMcpRegistry.Permission.BLOCKED); permissionRevision++ }) { Text("Block") }
+                                            OutlinedButton(onClick = { saveToolPermission(tool.exposedName, NovaMcpRegistry.Permission.ALWAYS_ALLOW); permissionRevision++ }) { Text("Always") }
+                                            OutlinedButton(onClick = { saveToolPermission(tool.exposedName, NovaMcpRegistry.Permission.NEEDS_APPROVAL); permissionRevision++ }) { Text("Ask") }
+                                            OutlinedButton(onClick = { saveToolPermission(tool.exposedName, NovaMcpRegistry.Permission.BLOCKED); permissionRevision++ }) { Text("Block") }
                                         }
                                     }
                                 }
