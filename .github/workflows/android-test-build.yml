@@ -21,9 +21,6 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Inspect Discord SDK AAR
         env:
           GH_TOKEN: ${{ github.token }}
@@ -52,6 +49,11 @@ jobs:
                   f"- Initializer class: {'found' if any('DiscordSocialSdkInit' in n for n in names) else 'not found'}\\n"
               )
           PY
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools;platforms;android-36;build-tools;36.0.0'
 
       - name: Prepare debug signing key
         run: |
