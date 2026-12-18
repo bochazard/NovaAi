@@ -21,6 +21,26 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Install Android command-line tools r12266719
+        run: |
+          set -euo pipefail
+          ANDROID_HOME="$RUNNER_TEMP/android-sdk"
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          curl --fail --location --retry 3 \
+            "https://dl.google.com/android/repository/commandlinetools-linux-12266719_latest.zip" \
+            -o "$RUNNER_TEMP/android-commandlinetools.zip"
+          mkdir -p "$RUNNER_TEMP/android-commandline-tools"
+          unzip -q "$RUNNER_TEMP/android-commandlinetools.zip" -d "$RUNNER_TEMP/android-commandline-tools"
+          mv "$RUNNER_TEMP/android-commandline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0"
+
       - name: Inspect Discord SDK AAR
         env:
           GH_TOKEN: ${{ github.token }}
@@ -51,19 +71,14 @@ jobs:
                       print("Discord SDK Java classes:", [n for n in classes if "Init" in n or "Activity" in n or "Client" in n][:80])
               summary = Path(__import__("os").environ["GITHUB_STEP_SUMMARY"])
               summary.write_text(
-                  "## Discord SDK AAR inspection\\n"
-                  f"- Size: {aar.stat().st_size:,} bytes\\n"
-                  f"- Prefab: {'present' if any(n.startswith('prefab/') for n in names) else 'missing'}\\n"
-                  f"- JNI libraries: {', '.join(n for n in names if n.endswith('.so')) or 'none'}\\n"
-                  f"- Headers: {', '.join(n for n in names if n.endswith(('.h', '.hpp'))) or 'none'}\\n"
-                  f"- Initializer class: {'found' if any('DiscordSocialSdkInit' in n for n in names) else 'not found'}\\n"
+                  "## Discord SDK AAR inspection\n"
+                  f"- Size: {aar.stat().st_size:,} bytes\n"
+                  f"- Prefab: {'present' if any(n.startswith('prefab/') for n in names) else 'missing'}\n"
+                  f"- JNI libraries: {', '.join(n for n in names if n.endswith('.so')) or 'none'}\n"
+                  f"- Headers: {', '.join(n for n in names if n.endswith(('.h', '.hpp'))) or 'none'}\n"
+                  f"- Initializer class: {'found' if any('DiscordSocialSdkInit' in n for n in names) else 'not found'}\n"
               )
           PY
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools;platforms;android-36;build-tools;36.0.0'
 
       - name: Prepare debug signing key
         run: |
