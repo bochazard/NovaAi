@@ -26,7 +26,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p app/libs
-          gh release download discord-sdk-files --repo ${{ github.repository }} --pattern discord_partner_sdk.aar --dir app/libs
+          gh release download untagged-2903a2c465d427376e65 --repo ${{ github.repository }} --pattern discord_partner_sdk.aar --dir app/libs
           python - <<'PY'
           import zipfile
           from pathlib import Path
@@ -37,8 +37,12 @@ jobs:
               print("Prefab present:", any(n.startswith("prefab/") for n in names))
               print("JNI libraries:", [n for n in names if n.endswith(".so")])
               print("Headers:", [n for n in names if n.endswith((".h", ".hpp"))][:40])
-              print("SDK init classes:", [n for n in names if "DiscordSocialSdkInit" in n])
               print("Top-level entries:", [n for n in names if n.count("/") <= 1][:80])
+              jar_name = "libs/discord_partner_sdk.jar"
+              if jar_name in names:
+                  with zipfile.ZipFile(__import__("io").BytesIO(z.read(jar_name))) as jar:
+                      classes = [n for n in jar.namelist() if n.endswith(".class")]
+                      print("Discord SDK Java classes:", [n for n in classes if "Init" in n or "Activity" in n or "Client" in n][:80])
               summary = Path(__import__("os").environ["GITHUB_STEP_SUMMARY"])
               summary.write_text(
                   "## Discord SDK AAR inspection\\n"
