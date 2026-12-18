@@ -144,7 +144,15 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build test APK
-        run: env -u ANDROID_SDK_ROOT ./gradlew :app:assembleDebug --no-configuration-cache --console=plain -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
+        env:
+          FIREBASE_APPCHECK_DEBUG_TOKEN: ${{ secrets.FIREBASE_APPCHECK_DEBUG_TOKEN }}
+        run: |
+          if [ -n "${FIREBASE_APPCHECK_DEBUG_TOKEN:-}" ]; then
+            echo "Building debug APK with pre-configured FIREBASE_APPCHECK_DEBUG_TOKEN secret."
+          else
+            echo "::notice::FIREBASE_APPCHECK_DEBUG_TOKEN secret is not set; debug APK will auto-generate and activate a persistent Device Debug Token immediately on launch."
+          fi
+          env -u ANDROID_SDK_ROOT ./gradlew :app:assembleDebug --no-configuration-cache --console=plain -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
 
       - name: Upload test APK
         uses: actions/upload-artifact@v4

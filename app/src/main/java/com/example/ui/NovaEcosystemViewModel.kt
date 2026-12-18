@@ -498,7 +498,7 @@ class NovaEcosystemViewModel(
                 _bannerFeedback.value = if (result.tokenReady) {
                     "App Check Debug Token verified and active."
                 } else {
-                    "Debug token saved (${result.detail}). If you previously used another debug token, relaunch NOVA AI."
+                    "Debug token saved and installed (${result.detail})."
                 }
             }
         }.onFailure { err ->

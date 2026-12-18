@@ -285,10 +285,15 @@ class ExampleRobolectricTest {
     fun `reasoning modes define compact short labels and model priority routing`() {
         assertEquals("General", com.example.data.model.ReasoningMode.ARCHITECT.shortLabel)
         assertEquals("Reasoning", com.example.data.model.ReasoningMode.DEEP_REASONING.shortLabel)
-        assertEquals("gemini-3.5-flash-lite", com.example.data.ai.NovaFirebaseAiEngine.modelForMode("ARCHITECT"))
-        assertEquals("gemini-3.5-flash-lite", com.example.data.ai.NovaFirebaseAiEngine.modelForMode("MCP_ORCHESTRATOR"))
-        assertEquals("gemini-4-hydrogen", com.example.data.ai.NovaFirebaseAiEngine.modelForMode("STUDIO_BUILDER"))
-        assertEquals("gemini-4-hydrogen", com.example.data.ai.NovaFirebaseAiEngine.modelForMode("DEEP_REASONING"))
+        assertEquals("gemini-helium", com.example.data.ai.NovaFirebaseAiEngine.modelForMode("ARCHITECT"))
+        assertEquals("gemini-helium", com.example.data.ai.NovaFirebaseAiEngine.modelForMode("MCP_ORCHESTRATOR"))
+        assertEquals("gemini-helium", com.example.data.ai.NovaFirebaseAiEngine.modelForMode("STUDIO_BUILDER"))
+        assertEquals("gemini-helium", com.example.data.ai.NovaFirebaseAiEngine.modelForMode("DEEP_REASONING"))
+        assertTrue(com.example.data.model.ReasoningMode.entries.all { it.modelId == "gemini-helium" && it.modelDisplayName == "Gemini Helium" })
+        assertEquals(com.google.firebase.ai.type.ThinkingLevel.MINIMAL, com.example.data.ai.NovaFirebaseAiEngine.thinkingLevelForMode("ARCHITECT"))
+        assertEquals(com.google.firebase.ai.type.ThinkingLevel.MINIMAL, com.example.data.ai.NovaFirebaseAiEngine.thinkingLevelForMode("MCP_ORCHESTRATOR"))
+        assertEquals(com.google.firebase.ai.type.ThinkingLevel.LOW, com.example.data.ai.NovaFirebaseAiEngine.thinkingLevelForMode("STUDIO_BUILDER"))
+        assertEquals(com.google.firebase.ai.type.ThinkingLevel.LOW, com.example.data.ai.NovaFirebaseAiEngine.thinkingLevelForMode("DEEP_REASONING"))
 
         val context = ApplicationProvider.getApplicationContext<Context>()
         val token = "11111111-2222-3333-4444-555555555555"
@@ -352,5 +357,19 @@ class ExampleRobolectricTest {
         assertEquals("gen-lang-client-0694901727", firebaseApp?.options?.projectId)
         assertEquals("1:479900078060:android:90ba4b39a067386539fac9", firebaseApp?.options?.applicationId)
         assertEquals("1.0.0", BuildConfig.VERSION_NAME)
+    }
+
+    @Test
+    fun `configureAppCheck immediately provisions persistent device debug token on first launch`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        com.example.security.configureAppCheck(context, android.content.Intent())
+        val (firstSecret, customSecret) = com.example.security.readAppCheckSecrets(context)
+        assertTrue(firstSecret.isNotBlank())
+        assertEquals("", customSecret)
+
+        // Subsequent launch without intent preserves the exact same persistent device token
+        com.example.security.configureAppCheck(context, android.content.Intent())
+        val (secondSecret, _) = com.example.security.readAppCheckSecrets(context)
+        assertEquals(firstSecret, secondSecret)
     }
 }

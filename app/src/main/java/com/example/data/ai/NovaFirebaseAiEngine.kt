@@ -40,15 +40,17 @@ class NovaFirebaseAiEngine(
 ) {
     companion object {
         private const val TAG = "NovaFirebaseAiEngine"
-        const val MODEL_NAME = "gemini-4-hydrogen"
+        const val MODEL_NAME = "gemini-helium"
         const val FAST_MODEL_NAME = "gemini-3.5-flash-lite"
         private const val PRIMARY_TIMEOUT_MS = 25_000L
         private const val FALLBACK_TIMEOUT_MS = 35_000L
 
-        fun modelForMode(assistantMode: String): String =
+        fun modelForMode(assistantMode: String): String = MODEL_NAME
+
+        fun thinkingLevelForMode(assistantMode: String): ThinkingLevel =
             when (assistantMode.uppercase()) {
-                "STUDIO_BUILDER", "DEEP_REASONING" -> MODEL_NAME
-                else -> FAST_MODEL_NAME
+                "STUDIO_BUILDER", "DEEP_REASONING" -> ThinkingLevel.LOW
+                else -> ThinkingLevel.MINIMAL
             }
 
         private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
@@ -178,8 +180,7 @@ class NovaFirebaseAiEngine(
         }
 
         val primaryModelName = modelForMode(assistantMode)
-        val usePrimaryHydrogen = primaryModelName == MODEL_NAME
-        val primaryLevel = if (usePrimaryHydrogen) ThinkingLevel.LOW else ThinkingLevel.MINIMAL
+        val primaryLevel = thinkingLevelForMode(assistantMode)
 
         onStatus("Connecting to NOVA…")
 
@@ -256,29 +257,23 @@ class NovaFirebaseAiEngine(
             return finalAccumulator.toString().trim() to toolRounds
         }
 
-        val (finalText, toolRounds) = if (usePrimaryHydrogen) {
-            try {
-                withTimeout(PRIMARY_TIMEOUT_MS) {
-                    runSessionOn(primaryModelName, primaryLevel)
-                }
-            } catch (e: TimeoutCancellationException) {
-                currentCoroutineContext().ensureActive()
-                Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; failing over to $FAST_MODEL_NAME", e)
-                onStatus("Switching to fast NOVA engine…")
-                withTimeout(FALLBACK_TIMEOUT_MS) {
-                    runSessionOn(FAST_MODEL_NAME, ThinkingLevel.MINIMAL)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (!isTransientAiFailure(e)) throw e
-                Log.w(TAG, "Primary model hit transient error; failing over to $FAST_MODEL_NAME", e)
-                onStatus("Retrying on fast NOVA engine…")
-                withTimeout(FALLBACK_TIMEOUT_MS) {
-                    runSessionOn(FAST_MODEL_NAME, ThinkingLevel.MINIMAL)
-                }
+        val (finalText, toolRounds) = try {
+            withTimeout(PRIMARY_TIMEOUT_MS) {
+                runSessionOn(primaryModelName, primaryLevel)
             }
-        } else {
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary model ($primaryModelName) timed out after ${PRIMARY_TIMEOUT_MS}ms; failing over to $FAST_MODEL_NAME", e)
+            onStatus("Switching to fast NOVA engine…")
+            withTimeout(FALLBACK_TIMEOUT_MS) {
+                runSessionOn(FAST_MODEL_NAME, ThinkingLevel.MINIMAL)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) throw e
+            Log.w(TAG, "Primary model ($primaryModelName) hit transient error; failing over to $FAST_MODEL_NAME", e)
+            onStatus("Retrying on fast NOVA engine…")
             withTimeout(FALLBACK_TIMEOUT_MS) {
                 runSessionOn(FAST_MODEL_NAME, ThinkingLevel.MINIMAL)
             }

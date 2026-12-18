@@ -1377,7 +1377,11 @@ fun AppCheckRecoveryDialog(
                 }
 
                 Text(
-                    text = "Sideloaded debug APKs cannot pass Play Store / reCAPTCHA attestation unless a debug token is registered in Firebase Console → App Check → Apps → NOVA AI → Manage debug tokens.",
+                    text = if (diagnostics.tokenReady) {
+                        "Firebase App Check debug attestation is verified and ready on launch."
+                    } else {
+                        "NOVA AI automatically creates and activates a persistent Device Debug Token on launch. Register the token below once in Firebase Console → App Check → Apps → NOVA AI → Manage debug tokens (or store one in GitHub Secret FIREBASE_APPCHECK_DEBUG_TOKEN so every downloaded APK works immediately)."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                 )
 

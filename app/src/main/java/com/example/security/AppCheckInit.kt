@@ -24,6 +24,7 @@ private const val META_PREFS = "nova_app_check_meta"
 private const val META_INTENT_VERIFIED = "intent_token_verified"
 private const val META_CUSTOM_DEBUG_TOKEN = "custom_debug_token"
 private const val META_PREFER_DEVICE_DEBUG = "prefer_device_debug"
+private const val META_PREFER_RECAPTCHA = "prefer_recaptcha"
 
 data class AppCheckDiagnostics(
     val mode: String = "Checking...",
@@ -71,13 +72,15 @@ private fun activeModeLabel(context: Context): String {
     val appContext = context.applicationContext ?: context
     val metaPrefs = appContext.getSharedPreferences(META_PREFS, Context.MODE_PRIVATE)
     val siteKey = resolveRecaptchaSiteKey(appContext)
+    val preferRecaptcha = metaPrefs.getBoolean(META_PREFER_RECAPTCHA, false)
+    val ciToken = BuildConfig.CI_APPCHECK_DEBUG_TOKEN.trim()
     return if (BuildConfig.DEBUG) {
         when {
             metaPrefs.getBoolean(META_INTENT_VERIFIED, false) -> "Debug Token (Launch Intent)"
             !metaPrefs.getString(META_CUSTOM_DEBUG_TOKEN, null).isNullOrBlank() -> "Debug Token (Custom)"
-            metaPrefs.getBoolean(META_PREFER_DEVICE_DEBUG, false) -> "Debug Token (Device)"
-            siteKey.isNotBlank() -> "reCAPTCHA Enterprise"
-            else -> "Debug Token (Auto)"
+            ciToken.isNotEmpty() && !preferRecaptcha -> "Debug Token (Pre-configured)"
+            preferRecaptcha && siteKey.isNotBlank() -> "reCAPTCHA Enterprise"
+            else -> "Debug Token (Device)"
         }
     } else {
         "reCAPTCHA Enterprise"
@@ -103,9 +106,11 @@ fun configureAppCheck(context: Context, intent: Intent?) {
 
             val intentDebugToken = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)?.trim().orEmpty()
             val savedCustomToken = metaPrefs.getString(META_CUSTOM_DEBUG_TOKEN, null)?.trim().orEmpty()
-            val preferDeviceDebug = metaPrefs.getBoolean(META_PREFER_DEVICE_DEBUG, false)
+            val ciDebugToken = BuildConfig.CI_APPCHECK_DEBUG_TOKEN.trim()
+            val preferRecaptcha = metaPrefs.getBoolean(META_PREFER_RECAPTCHA, false)
             val existingSecret = prefs.getString(DEBUG_SECRET_KEY, null)?.trim().orEmpty()
             val hasIntentToken = metaPrefs.getBoolean(META_INTENT_VERIFIED, false)
+            val appCheck = FirebaseAppCheck.getInstance(firebaseApp)
 
             when {
                 intentDebugToken.isNotEmpty() -> {
@@ -116,15 +121,16 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                         .commit()
                     metaPrefs.edit()
                         .putBoolean(META_INTENT_VERIFIED, true)
+                        .putBoolean(META_PREFER_RECAPTCHA, false)
                         .commit()
                     Log.d(TAG, "App Check debug secret configured from launch intent.")
-                    FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+                    appCheck.installAppCheckProviderFactory(
                         DebugAppCheckProviderFactory.getInstance(),
                     )
                 }
 
                 hasIntentToken && existingSecret.isNotEmpty() -> {
-                    FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+                    appCheck.installAppCheckProviderFactory(
                         DebugAppCheckProviderFactory.getInstance(),
                     )
                     Log.d(TAG, "DebugAppCheckProviderFactory installed using intent-verified secret.")
@@ -134,31 +140,37 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                     prefs.edit()
                         .putString(DEBUG_SECRET_KEY, savedCustomToken)
                         .commit()
-                    FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+                    metaPrefs.edit()
+                        .putBoolean(META_PREFER_RECAPTCHA, false)
+                        .commit()
+                    appCheck.installAppCheckProviderFactory(
                         DebugAppCheckProviderFactory.getInstance(),
                     )
                     Log.d(TAG, "DebugAppCheckProviderFactory installed using user-configured debug token.")
                 }
 
-                preferDeviceDebug -> {
-                    val tokenToUse = existingSecret.ifEmpty { UUID.randomUUID().toString() }
+                ciDebugToken.isNotEmpty() && !preferRecaptcha -> {
                     prefs.edit()
-                        .putString(DEBUG_SECRET_KEY, tokenToUse)
+                        .putString(DEBUG_SECRET_KEY, ciDebugToken)
                         .commit()
-                    FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+                    metaPrefs.edit()
+                        .putBoolean(META_PREFER_DEVICE_DEBUG, true)
+                        .putBoolean(META_PREFER_RECAPTCHA, false)
+                        .commit()
+                    appCheck.installAppCheckProviderFactory(
                         DebugAppCheckProviderFactory.getInstance(),
                     )
-                    Log.d(TAG, "DebugAppCheckProviderFactory installed using persistent device debug token.")
+                    Log.d(TAG, "DebugAppCheckProviderFactory installed using pre-configured build debug token.")
                 }
 
-                siteKey.isNotBlank() -> {
+                preferRecaptcha && siteKey.isNotBlank() -> {
                     if (existingSecret.isNotEmpty()) {
                         prefs.edit().remove(DEBUG_SECRET_KEY).commit()
                     }
-                    FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+                    appCheck.installAppCheckProviderFactory(
                         RecaptchaAppCheckProviderFactory.getInstance(siteKey),
                     )
-                    Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
+                    Log.d(TAG, "RecaptchaAppCheckProviderFactory installed (explicitly selected).")
                 }
 
                 else -> {
@@ -166,15 +178,19 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                     prefs.edit()
                         .putString(DEBUG_SECRET_KEY, tokenToUse)
                         .commit()
-                    Log.w(TAG, "No intent debug token or recaptcha_site_key found; installing DebugAppCheckProviderFactory.")
-                    FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+                    metaPrefs.edit()
+                        .putBoolean(META_PREFER_DEVICE_DEBUG, true)
+                        .putBoolean(META_PREFER_RECAPTCHA, false)
+                        .commit()
+                    appCheck.installAppCheckProviderFactory(
                         DebugAppCheckProviderFactory.getInstance(),
                     )
+                    Log.d(TAG, "DebugAppCheckProviderFactory installed immediately with persistent device debug token.")
                 }
             }
         } else {
             if (siteKey.isNotBlank()) {
-                FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+                FirebaseAppCheck.getInstance(firebaseApp).installAppCheckProviderFactory(
                     RecaptchaAppCheckProviderFactory.getInstance(siteKey),
                 )
                 Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
@@ -221,11 +237,12 @@ fun saveCustomDebugToken(context: Context, rawToken: String): Result<String> {
     metaPrefs.edit()
         .putBoolean(META_INTENT_VERIFIED, false)
         .putBoolean(META_PREFER_DEVICE_DEBUG, false)
+        .putBoolean(META_PREFER_RECAPTCHA, false)
         .putString(META_CUSTOM_DEBUG_TOKEN, trimmed)
         .commit()
 
     if (BuildConfig.DEBUG) {
-        FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+        FirebaseAppCheck.getInstance(firebaseApp).installAppCheckProviderFactory(
             DebugAppCheckProviderFactory.getInstance(),
         )
     }
@@ -241,7 +258,8 @@ fun enableDeviceDebugTokenMode(context: Context): String {
     )
     val metaPrefs = appContext.getSharedPreferences(META_PREFS, Context.MODE_PRIVATE)
     val existing = prefs.getString(DEBUG_SECRET_KEY, null)?.trim().orEmpty()
-    val token = existing.ifEmpty { UUID.randomUUID().toString() }
+    val ciToken = BuildConfig.CI_APPCHECK_DEBUG_TOKEN.trim()
+    val token = existing.ifEmpty { ciToken.ifEmpty { UUID.randomUUID().toString() } }
 
     prefs.edit()
         .putString(DEBUG_SECRET_KEY, token)
@@ -250,10 +268,11 @@ fun enableDeviceDebugTokenMode(context: Context): String {
         .putBoolean(META_INTENT_VERIFIED, false)
         .putString(META_CUSTOM_DEBUG_TOKEN, "")
         .putBoolean(META_PREFER_DEVICE_DEBUG, true)
+        .putBoolean(META_PREFER_RECAPTCHA, false)
         .commit()
 
     if (BuildConfig.DEBUG) {
-        FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+        FirebaseAppCheck.getInstance(firebaseApp).installAppCheckProviderFactory(
             DebugAppCheckProviderFactory.getInstance(),
         )
     }
@@ -276,9 +295,10 @@ fun switchToRecaptchaMode(context: Context): Boolean {
         .putBoolean(META_INTENT_VERIFIED, false)
         .putString(META_CUSTOM_DEBUG_TOKEN, "")
         .putBoolean(META_PREFER_DEVICE_DEBUG, false)
+        .putBoolean(META_PREFER_RECAPTCHA, true)
         .commit()
 
-    FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+    FirebaseAppCheck.getInstance(firebaseApp).installAppCheckProviderFactory(
         RecaptchaAppCheckProviderFactory.getInstance(siteKey),
     )
     return true
