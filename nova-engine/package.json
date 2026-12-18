@@ -1,0 +1,14 @@
+{
+  "name": "nova-engine-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Core NOVA Engine backend infrastructure: central intelligence router, multi-step execution planner, long-context memory manager, and ecosystem API server.",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/nova_engine.test.js"
+  }
+}
