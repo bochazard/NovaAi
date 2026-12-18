@@ -1,0 +1,15 @@
+{
+  "client_id": "https://bochazard.github.io/NovaAi/mcp-client-metadata.json",
+  "client_name": "NOVA AI",
+  "redirect_uris": [
+    "com.aistudio.novaai.vqxkzm://oauth/mcp"
+  ],
+  "grant_types": [
+    "authorization_code",
+    "refresh_token"
+  ],
+  "response_types": [
+    "code"
+  ],
+  "token_endpoint_auth_method": "none"
+}
