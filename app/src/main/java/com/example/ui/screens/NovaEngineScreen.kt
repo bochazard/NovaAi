@@ -970,13 +970,11 @@ private fun GeminiMessageTurn(message: NovaMessage) {
                                     modifier = Modifier.size(16.dp),
                                 )
                             }
-                            if (copied) {
-                                Text(
-                                    text = "Copied",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = NovaEmerald,
-                                )
-                            }
+                            Text(
+                                text = if (copied) "Copied" else "Copy",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (copied) NovaEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
