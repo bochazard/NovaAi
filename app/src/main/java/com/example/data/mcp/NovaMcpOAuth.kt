@@ -55,7 +55,9 @@ object NovaMcpOAuth {
             ?: throw IOException("MCP server did not publish authorization_servers in Protected Resource Metadata.")
         val issuerUri = Uri.parse(issuer)
         val issuerPath = issuerUri.encodedPath.orEmpty().trim('/')
-        val authMetadataUrl = issuer.trimEnd('/') + "/.well-known/oauth-authorization-server"
+        val issuerOrigin = issuerUri.scheme + "://" + issuerUri.authority
+        val authMetadataUrl = issuerOrigin + "/.well-known/oauth-authorization-server" +
+            if (issuerPath.isBlank()) "" else "/$issuerPath"
         val authMetadata = runCatching { getJson(authMetadataUrl) }
             .recoverCatching { getJson(issuer.trimEnd('/') + "/.well-known/openid-configuration") }
             .getOrElse { throw IOException("OAuth authorization-server metadata discovery failed: " + (it.message ?: "No RFC 8414 or OIDC metadata.")) }
