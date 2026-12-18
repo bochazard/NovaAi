@@ -24,6 +24,35 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
+      - name: Inspect Discord SDK AAR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p app/libs
+          gh release download discord-sdk-files --repo ${{ github.repository }} --pattern discord_partner_sdk.aar --dir app/libs
+          python - <<'PY'
+          import zipfile
+          from pathlib import Path
+          aar = Path("app/libs/discord_partner_sdk.aar")
+          with zipfile.ZipFile(aar) as z:
+              names = z.namelist()
+              print("AAR size:", aar.stat().st_size)
+              print("Prefab present:", any(n.startswith("prefab/") for n in names))
+              print("JNI libraries:", [n for n in names if n.endswith(".so")])
+              print("Headers:", [n for n in names if n.endswith((".h", ".hpp"))][:40])
+              print("SDK init classes:", [n for n in names if "DiscordSocialSdkInit" in n])
+              print("Top-level entries:", [n for n in names if n.count("/") <= 1][:80])
+              summary = Path(__import__("os").environ["GITHUB_STEP_SUMMARY"])
+              summary.write_text(
+                  "## Discord SDK AAR inspection\\n"
+                  f"- Size: {aar.stat().st_size:,} bytes\\n"
+                  f"- Prefab: {'present' if any(n.startswith('prefab/') for n in names) else 'missing'}\\n"
+                  f"- JNI libraries: {', '.join(n for n in names if n.endswith('.so')) or 'none'}\\n"
+                  f"- Headers: {', '.join(n for n in names if n.endswith(('.h', '.hpp'))) or 'none'}\\n"
+                  f"- Initializer class: {'found' if any('DiscordSocialSdkInit' in n for n in names) else 'not found'}\\n"
+              )
+          PY
+
       - name: Prepare debug signing key
         run: |
           chmod +x gradlew
