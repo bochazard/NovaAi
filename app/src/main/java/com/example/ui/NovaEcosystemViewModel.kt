@@ -337,6 +337,10 @@ class NovaEcosystemViewModel(
         _selectedMode.value = mode
     }
 
+    fun setFeedback(message: String) {
+        _bannerFeedback.value = message
+    }
+
     fun clearFeedback() {
         _bannerFeedback.value = null
     }
