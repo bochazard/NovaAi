@@ -4,7 +4,7 @@ import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.data.ai.NovaLocalEngine
+import com.example.data.ai.NovaFirebaseAiEngine
 import com.example.data.firestore.NovaWorkspaceRepository
 import com.example.data.model.AuditChannel
 import com.example.data.model.AuditStatus
@@ -98,7 +98,7 @@ class NovaEcosystemViewModel(
     private val robloxStore: RobloxConnectionStore? = null,
     private val appContext: Context? = null,
 ) : ViewModel() {
-    private val localAiEngine = appContext?.let { NovaLocalEngine(it) }
+    private val firebaseAiEngine = NovaFirebaseAiEngine()
 
     private val _selectedProjectId = MutableStateFlow<String?>(null)
     val selectedProjectId: StateFlow<String?> = _selectedProjectId.asStateFlow()
@@ -439,15 +439,13 @@ class NovaEcosystemViewModel(
             )
 
             try {
-                val localEngine = localAiEngine
-                    ?: throw IllegalStateException("NOVA's on-device engine could not be initialized on this device.")
-                val finalContent = localEngine.generate(
+                val finalContent = firebaseAiEngine.generate(
                     prompt = trimmed,
                     projectId = project.id,
                     assistantMode = mode.name,
                     projectContext = project.contextSummary,
                     recentHistory = recentHistory.map { it.role to it.content },
-                    hasAttachedImage = attachedImage != null,
+                    attachedImage = attachedImage,
                     onStatus = { status ->
                         _engineStreamState.value = EngineStreamState.Streaming(status)
                     },
@@ -467,37 +465,32 @@ class NovaEcosystemViewModel(
                 recordAudit(
                     projectId = project.id,
                     channel = AuditChannel.NOVA_ENGINE,
-                    action = "local_inference",
+                    action = "firebase_ai_inference",
                     target = project.name,
                     status = AuditStatus.SUCCESS,
-                    detail = "Generated locally on-device using LiteRT-LM.",
+                    detail = "Generated using Firebase AI Logic (${NovaFirebaseAiEngine.MODEL_NAME}).",
                 )
                 _engineStreamState.value = EngineStreamState.Idle
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "NOVA on-device inference failed; no cloud fallback is configured.", e)
+                Log.e(TAG, "NOVA Firebase AI inference failed.", e)
                 recordAudit(
                     projectId = project.id,
                     channel = AuditChannel.NOVA_ENGINE,
-                    action = "local_inference",
+                    action = "firebase_ai_inference",
                     target = project.name,
                     status = AuditStatus.ERROR,
                     detail = e.message ?: "Local inference failed.",
                 )
                 _engineStreamState.value = EngineStreamState.Error(
-                    e.message ?: "NOVA's local model could not generate a response."
+                    e.message ?: "NOVA cloud AI could not generate a response."
                 )
             }
         }
     }
 
-    override fun onCleared() {
-        localAiEngine?.close()
-        super.onCleared()
-    }
-
-    private fun argString(args: Map<String, JsonElement>, key: String, default: String = ""): String {
+private fun argString(args: Map<String, JsonElement>, key: String, default: String = ""): String {
         val elem = args[key] ?: return default
         return when (elem) {
             is JsonPrimitive -> elem.contentOrNull ?: default
@@ -995,9 +988,7 @@ class NovaEcosystemViewModel(
         viewModelScope.launch {
             _planState.value = PlanUiState.Loading
             try {
-                val engine = localAiEngine
-                    ?: throw IllegalStateException("NOVA's on-device model is unavailable.")
-                val rawPlan = engine.generate(
+                val rawPlan = firebaseAiEngine.generate(
                     prompt = """
                         Create a safe, ordered implementation plan for this goal: $trimmed
                         Target: $targetHint
@@ -1012,7 +1003,7 @@ class NovaEcosystemViewModel(
                     assistantMode = "STUDIO_BUILDER",
                     projectContext = project.contextSummary + "\n" + buildLiveTelemetrySnapshot(),
                     recentHistory = emptyList(),
-                    hasAttachedImage = false,
+                    attachedImage = null,
                     onStatus = {},
                     onChunk = {},
                 )
@@ -1046,10 +1037,10 @@ class NovaEcosystemViewModel(
                 recordAudit(
                     projectId = project.id,
                     channel = AuditChannel.NOVA_ENGINE,
-                    action = "local_autonomous_plan",
+                    action = "firebase_autonomous_plan",
                     target = targetHint,
                     status = AuditStatus.SUCCESS,
-                    detail = "Generated ${plan.steps.size} plan steps locally.",
+                    detail = "Generated ${plan.steps.size} plan steps using Firebase AI Logic.",
                 )
             } catch (e: CancellationException) {
                 throw e
