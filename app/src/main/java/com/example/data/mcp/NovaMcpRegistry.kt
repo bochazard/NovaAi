@@ -17,8 +17,11 @@ object NovaMcpRegistry {
     private val tools = ConcurrentHashMap<String, RegisteredTool>()
 
     fun register(label: String, client: NovaMcpClient, connection: NovaMcpClient.Connection) {
-        val safeLabel = label.substringAfterLast('/').replace(Regex("[^A-Za-z0-9_]"), "_")
-            .take(24).ifBlank { "server" }
+        tools.entries.removeAll { it.value.serverLabel == label }
+        val uri = runCatching { java.net.URI(label) }.getOrNull()
+        val identity = (uri?.host.orEmpty() + "_" + uri?.path.orEmpty()).ifBlank { label }
+        val safeLabel = identity.replace(Regex("[^A-Za-z0-9_]"), "_")
+            .take(32).ifBlank { "server" }
         connection.tools.filter { it.readOnly }.forEach { tool ->
             val safeTool = tool.name.replace(Regex("[^A-Za-z0-9_]"), "_").take(48)
             val exposed = "mcp_${safeLabel}_${safeTool}"
