@@ -282,9 +282,13 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `reasoning modes define compact short labels and app check persists custom debug token`() {
+    fun `reasoning modes define compact short labels and model priority routing`() {
         assertEquals("General", com.example.data.model.ReasoningMode.ARCHITECT.shortLabel)
         assertEquals("Reasoning", com.example.data.model.ReasoningMode.DEEP_REASONING.shortLabel)
+        assertEquals("gemini-3.5-flash-lite", com.example.data.ai.NovaFirebaseAiEngine.modelForMode("ARCHITECT"))
+        assertEquals("gemini-3.5-flash-lite", com.example.data.ai.NovaFirebaseAiEngine.modelForMode("MCP_ORCHESTRATOR"))
+        assertEquals("gemini-4-hydrogen", com.example.data.ai.NovaFirebaseAiEngine.modelForMode("STUDIO_BUILDER"))
+        assertEquals("gemini-4-hydrogen", com.example.data.ai.NovaFirebaseAiEngine.modelForMode("DEEP_REASONING"))
 
         val context = ApplicationProvider.getApplicationContext<Context>()
         val token = "11111111-2222-3333-4444-555555555555"

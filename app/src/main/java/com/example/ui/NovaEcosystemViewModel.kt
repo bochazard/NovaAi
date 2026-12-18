@@ -707,7 +707,7 @@ class NovaEcosystemViewModel(
                             action = "firebase_ai_inference",
                             target = project.name,
                             status = AuditStatus.SUCCESS,
-                            detail = "Generated using Firebase AI Logic (${NovaFirebaseAiEngine.MODEL_NAME}).",
+                            detail = "Generated using Firebase AI Logic (${NovaFirebaseAiEngine.modelForMode(mode.name)}).",
                         )
                     }.onFailure { Log.w(TAG, "Could not persist inference audit.", it) }
                 }

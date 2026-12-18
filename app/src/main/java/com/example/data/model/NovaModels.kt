@@ -22,11 +22,42 @@ enum class ReasoningMode(
     val label: String,
     val shortLabel: String,
     val subtitle: String,
+    val modelId: String,
+    val modelDisplayName: String,
+    val priorityFocus: String,
 ) {
-    ARCHITECT("General AI", "General", "Everyday help, coding & design"),
-    DEEP_REASONING("Deep Reasoning", "Reasoning", "Math, physics, algorithms & proof"),
-    STUDIO_BUILDER("Roblox Studio", "Studio", "Luau, Workspace, GUI & game systems"),
-    MCP_ORCHESTRATOR("MCP Agent", "MCP", "Tool orchestration & external clients");
+    ARCHITECT(
+        label = "General AI",
+        shortLabel = "General",
+        subtitle = "Everyday help, coding & design",
+        modelId = "gemini-3.5-flash-lite",
+        modelDisplayName = "Gemini 3.5 Flash-Lite",
+        priorityFocus = "Faster replies",
+    ),
+    MCP_ORCHESTRATOR(
+        label = "MCP Agent",
+        shortLabel = "MCP",
+        subtitle = "Tool orchestration & external clients",
+        modelId = "gemini-3.5-flash-lite",
+        modelDisplayName = "Gemini 3.5 Flash-Lite",
+        priorityFocus = "Faster responses",
+    ),
+    STUDIO_BUILDER(
+        label = "Roblox Studio",
+        shortLabel = "Studio",
+        subtitle = "Luau, Workspace, GUI & game systems",
+        modelId = "gemini-4-hydrogen",
+        modelDisplayName = "Gemini 4 Hydrogen",
+        priorityFocus = "Strong coding",
+    ),
+    DEEP_REASONING(
+        label = "Deep Reasoning",
+        shortLabel = "Reasoning",
+        subtitle = "Math, physics, algorithms & proof",
+        modelId = "gemini-4-hydrogen",
+        modelDisplayName = "Gemini 4 Hydrogen",
+        priorityFocus = "Complex reasoning",
+    );
 
     companion object {
         fun safeValueOf(raw: String): ReasoningMode =

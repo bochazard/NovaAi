@@ -585,16 +585,16 @@ private fun GeminiFloatingComposerBar(
                                 ReasoningMode.entries.forEach { mode ->
                                     DropdownMenuItem(
                                         text = {
-                                            Column {
+                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                 Text(
                                                     text = mode.label,
                                                     fontWeight = if (selectedMode == mode) FontWeight.Bold else FontWeight.Medium,
                                                     color = if (selectedMode == mode) NovaVioletBright else MaterialTheme.colorScheme.onSurface,
                                                 )
                                                 Text(
-                                                    text = mode.subtitle,
+                                                    text = "${mode.modelDisplayName} • ${mode.priorityFocus}",
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    color = NovaCyanAccent,
                                                 )
                                             }
                                         },

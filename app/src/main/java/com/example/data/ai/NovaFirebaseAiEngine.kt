@@ -45,6 +45,12 @@ class NovaFirebaseAiEngine(
         private const val PRIMARY_TIMEOUT_MS = 25_000L
         private const val FALLBACK_TIMEOUT_MS = 35_000L
 
+        fun modelForMode(assistantMode: String): String =
+            when (assistantMode.uppercase()) {
+                "STUDIO_BUILDER", "DEEP_REASONING" -> MODEL_NAME
+                else -> FAST_MODEL_NAME
+            }
+
         private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
         private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
         private val TRANSIENT_PHRASES = listOf(
@@ -171,12 +177,8 @@ class NovaFirebaseAiEngine(
             )
         }
 
-        val usePrimaryHydrogen = when (assistantMode.uppercase()) {
-            "STUDIO_BUILDER", "DEEP_REASONING" -> true
-            else -> false
-        }
-
-        val primaryModelName = if (usePrimaryHydrogen) MODEL_NAME else FAST_MODEL_NAME
+        val primaryModelName = modelForMode(assistantMode)
+        val usePrimaryHydrogen = primaryModelName == MODEL_NAME
         val primaryLevel = if (usePrimaryHydrogen) ThinkingLevel.LOW else ThinkingLevel.MINIMAL
 
         onStatus("Connecting to NOVA…")
