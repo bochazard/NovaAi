@@ -26,7 +26,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p app/libs
-          gh release download untagged-2903a2c465d427376e65 --repo ${{ github.repository }} --pattern discord_partner_sdk.aar --dir app/libs
+          asset_id=$(gh api repos/${{ github.repository }}/releases/487526168/assets --jq '.[] | select(.name == "discord_partner_sdk.aar") | .id')
+          test -n "$asset_id"
+          curl --fail --location --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/octet-stream" \
+            "https://api.github.com/repos/${{ github.repository }}/releases/assets/$asset_id" \
+            -o app/libs/discord_partner_sdk.aar
           python - <<'PY'
           import zipfile
           from pathlib import Path
