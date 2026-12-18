@@ -86,7 +86,7 @@
         const assets = Array.isArray(release.assets) ? release.assets : [];
         const apkAsset = assets.find((a) => String(a.name || "").toLowerCase().endsWith(".apk"));
         const downloadUrl = apkAsset?.browser_download_url || "https://github.com/bochazard/NovaAi/releases/latest/download/NOVA-AI.apk";
-        const tag = release.tag_name || "v1.2.1";
+        const tag = release.tag_name || "v1.4.0";
 
         if (downloadUrl) {
           apkButtons.forEach((btn) => {
