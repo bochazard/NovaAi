@@ -204,6 +204,9 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.hasExtra("FIREBASE_APPCHECK_DEBUG_TOKEN")) {
+            configureAppCheck(this, intent)
+        }
         captureIncomingOAuthUri(intent)
     }
 
@@ -555,6 +558,8 @@ private fun NovaAuthenticatedShell(
                                     robloxLink = robloxLink,
                                     isConnectingRoblox = isConnectingRoblox,
                                     studioAnalysisState = studioAnalysisState,
+                                    chatHistory = (messagesState as? UiState.Success)?.data.orEmpty(),
+                                    auditLogs = (auditLogsState as? UiState.Success)?.data.orEmpty(),
                                     onRefreshTelemetry = viewModel::refreshBackendTelemetry,
                                     onSyncWorkspace = viewModel::syncWorkspaceToBackend,
                                     onAnalyzeStudioOps = viewModel::analyzeAllStudioOperations,
@@ -577,6 +582,7 @@ private fun NovaAuthenticatedShell(
                                     onTestStudioConnection = viewModel::testAndConnectStudioBridge,
                                     onToggleAutoReconnect = viewModel::toggleAutoReconnect,
                                     onExecuteOperation = viewModel::executeStudioOperation,
+                                    onSendChatPrompt = { prompt -> viewModel.sendEnginePrompt(prompt) },
                                 )
                             }
                             composable(ROUTE_MCP) {

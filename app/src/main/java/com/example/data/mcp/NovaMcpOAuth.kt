@@ -44,7 +44,7 @@ object NovaMcpOAuth {
 
     suspend fun begin(client: NovaMcpClient, endpoint: String): String = withContext(Dispatchers.IO) {
         val origin = Uri.parse(endpoint)
-        val root = origin.scheme + "://" + origin.host
+        val root = origin.scheme + "://" + (origin.authority ?: origin.host.orEmpty())
         val resourcePath = Uri.parse(endpoint).encodedPath.orEmpty().trim('/')
         val pathAwareMetadata = root + "/.well-known/oauth-protected-resource" +
             if (resourcePath.isBlank()) "" else "/$resourcePath"

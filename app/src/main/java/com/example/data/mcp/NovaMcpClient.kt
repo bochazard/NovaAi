@@ -1,5 +1,6 @@
 package com.example.data.mcp
 
+import com.example.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -63,7 +64,7 @@ class NovaMcpClient(
                 put("capabilities", buildJsonObject {})
                 put("clientInfo", buildJsonObject {
                     put("name", "NOVA AI")
-                    put("version", "1.4.0")
+                    put("version", BuildConfig.VERSION_NAME)
                 })
             },
         )
@@ -136,10 +137,17 @@ class NovaMcpClient(
                     }
                 )
             }
-            val body = if (raw.contains("data:")) {
-                raw.lineSequence().filter { it.startsWith("data:") }
+            val contentType = response.header("Content-Type").orEmpty()
+            val isSse = contentType.contains("text/event-stream", ignoreCase = true) ||
+                raw.trimStart().startsWith("data:") ||
+                raw.trimStart().startsWith("event:")
+            val body = if (isSse) {
+                raw.lineSequence()
+                    .map { it.trimStart() }
+                    .filter { it.startsWith("data:") }
                     .map { it.removePrefix("data:").trim() }
-                    .filter(String::isNotBlank).lastOrNull()
+                    .filter(String::isNotBlank)
+                    .lastOrNull()
                     ?: throw IOException("MCP returned an empty event stream.")
             } else raw
             val envelope = runCatching { json.parseToJsonElement(body).jsonObject }

@@ -170,8 +170,9 @@ fun NovaEngineScreen(
         }
     }
 
-    if (pendingConfirmStep != null) {
-        val step = pendingConfirmStep!!
+    val stepToConfirm = pendingConfirmStep
+    if (stepToConfirm != null) {
+        val step = stepToConfirm
         DestructiveConfirmationDialog(
             title = "Confirm Studio Operation",
             description = "Step '${step.title}' (${step.actionType} on ${step.targetPath}) is marked as destructive or high-impact. Dispatch to NOVA backend?",

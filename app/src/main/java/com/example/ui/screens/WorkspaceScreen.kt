@@ -125,8 +125,9 @@ fun WorkspaceScreen(
         )
     }
 
-    if (projectPendingDelete != null) {
-        val target = projectPendingDelete!!
+    val targetToDelete = projectPendingDelete
+    if (targetToDelete != null) {
+        val target = targetToDelete
         DestructiveConfirmationDialog(
             title = "Delete Workspace?",
             description = "Permanently delete '${target.name}' and detach its workspace context?",

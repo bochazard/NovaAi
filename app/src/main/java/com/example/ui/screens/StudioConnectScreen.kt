@@ -72,6 +72,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.DEFAULT_NOVA_BACKEND_URL
+import com.example.data.model.NovaAuditLog
+import com.example.data.model.NovaMessage
 import com.example.data.model.NovaProject
 import com.example.data.remote.RobloxAccountLink
 import com.example.data.remote.RobloxOAuthHelper
@@ -101,6 +103,8 @@ fun StudioConnectScreen(
     robloxLink: RobloxAccountLink = RobloxAccountLink(),
     isConnectingRoblox: Boolean = false,
     studioAnalysisState: UiState<String>? = null,
+    chatHistory: List<NovaMessage> = emptyList(),
+    auditLogs: List<NovaAuditLog> = emptyList(),
     onRefreshTelemetry: () -> Unit,
     onSyncWorkspace: () -> Unit,
     onAnalyzeStudioOps: () -> Unit = {},
@@ -111,6 +115,7 @@ fun StudioConnectScreen(
     onTestStudioConnection: () -> Unit = {},
     onToggleAutoReconnect: (Boolean) -> Unit,
     onExecuteOperation: (action: String, targetPath: String, name: String, className: String, payload: String) -> Unit,
+    onSendChatPrompt: ((String) -> Unit)? = null,
 ) {
     val actions = listOf(
         "create_or_update_script",
@@ -830,6 +835,22 @@ fun StudioConnectScreen(
                     }
                 }
             }
+        }
+
+        // Interactive Purple & Violet Studio Plugin UI Preview
+        item {
+            NovaStudioPluginPreviewCard(
+                activeProject = activeProject,
+                backendState = backendState,
+                chatHistory = chatHistory,
+                auditLogs = auditLogs,
+                onTestStudioConnection = onTestStudioConnection,
+                onRefreshTelemetry = onRefreshTelemetry,
+                onSyncWorkspace = onSyncWorkspace,
+                onToggleAutoReconnect = onToggleAutoReconnect,
+                onExecuteOperation = onExecuteOperation,
+                onSendChatPrompt = onSendChatPrompt,
+            )
         }
 
         // Official Plugin Installation & Luau Source
