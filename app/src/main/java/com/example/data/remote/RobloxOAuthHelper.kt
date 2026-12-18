@@ -90,11 +90,13 @@ object RobloxOAuthHelper {
         val hasOAuthParams = uri.getQueryParameter("code") != null || uri.getQueryParameter("error") != null
         val matchesAppScheme = uri.scheme.equals("novaai", ignoreCase = true) &&
             uri.host.equals("oauth", ignoreCase = true)
-        val matchesPackageScheme = uri.scheme.equals("com.aistudio.novaai.vqxkzm", ignoreCase = true) &&
+        val matchesPackageScheme = uri.scheme.equals("dev.nova.ai", ignoreCase = true) &&
+            uri.host.equals("oauth", ignoreCase = true)
+        val matchesLegacyPackageScheme = uri.scheme.equals("com.aistudio.novaai.vqxkzm", ignoreCase = true) &&
             uri.host.equals("oauth", ignoreCase = true)
         val matchesWebCallback = uri.scheme.equals("https", ignoreCase = true) &&
             uri.host.equals("bochazard.github.io", ignoreCase = true)
-        return hasOAuthParams && (matchesAppScheme || matchesPackageScheme || matchesWebCallback)
+        return hasOAuthParams && (matchesAppScheme || matchesPackageScheme || matchesLegacyPackageScheme || matchesWebCallback)
     }
 
     fun parseCallback(input: String): OAuthCallbackPayload {
