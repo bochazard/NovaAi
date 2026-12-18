@@ -156,7 +156,7 @@ fun McpHubScreen(
                     }
 
                     Text(
-                        text = "Enter your HTTPS MCP endpoint below and tap Connect Plugin. NOVA AI will verify the bridge, inspect Roblox Studio telemetry and queued operations, and automatically run a full AI operations analysis.",
+                        text = "MCP is the primary connection for exposed tools and services (including GitHub when your MCP server provides GitHub tools). If the MCP endpoint is unavailable, use the NOVA CONNECT Roblox Studio plugin as the alternate Studio connection, then reconnect and retry. NOVA verifies the bridge before showing operations.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
