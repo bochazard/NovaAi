@@ -97,7 +97,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build test APK
-        run: ./gradlew :app:assembleDebug --no-configuration-cache --console=plain -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
+        run: env -u ANDROID_SDK_ROOT ./gradlew :app:assembleDebug --no-configuration-cache --console=plain -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
 
       - name: Upload test APK
         uses: actions/upload-artifact@v4
