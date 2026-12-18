@@ -113,7 +113,12 @@ object NovaMcpRegistry {
         }
     }
 
-    /** Only explicitly Always-allowed tools are callable by Gemini. */
+    /** Tools visible to Gemini; blocked tools are omitted. Execution still checks permission. */
+    fun availableTools(): List<RegisteredTool> = allTools().filter {
+        permissions[it.exposedName] != Permission.BLOCKED
+    }
+
+    /** Only explicitly Always-allowed tools may execute without asking. */
     fun snapshot(): List<RegisteredTool> = allTools().filter {
         permissions[it.exposedName] == Permission.ALWAYS_ALLOW
     }
