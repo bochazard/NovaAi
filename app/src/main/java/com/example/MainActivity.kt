@@ -678,6 +678,56 @@ private fun NovaAuthenticatedShell(
                                 )
                             }
 
+                            Spacer(Modifier.height(16.dp))
+                            Text(
+                                text = "CHAT HISTORY",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                            val recentSessions = projectsList
+                                .sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
+                                .take(6)
+                            if (recentSessions.isEmpty()) {
+                                Text(
+                                    text = "Your conversations will appear here.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                )
+                            } else {
+                                recentSessions.forEach { session ->
+                                    NavigationDrawerItem(
+                                        selected = session.id == selectedProjectId,
+                                        onClick = {
+                                            viewModel.selectProject(session.id)
+                                            scope.launch { drawerState.close() }
+                                            navigateTo(ROUTE_ENGINE)
+                                        },
+                                        label = {
+                                            Text(
+                                                text = session.name.ifBlank { "Untitled chat" },
+                                                maxLines = 1,
+                                            )
+                                        },
+                                        icon = {
+                                            Icon(
+                                                imageVector = Icons.Outlined.AutoAwesome,
+                                                contentDescription = null,
+                                            )
+                                        },
+                                        colors = NavigationDrawerItemDefaults.colors(
+                                            selectedContainerColor = NovaSurfaceElevated,
+                                            selectedIconColor = NovaVioletBright,
+                                            selectedTextColor = NovaVioletBright,
+                                        ),
+                                        modifier = Modifier
+                                            .padding(vertical = 1.dp)
+                                            .testTag("chat_history_${session.id}"),
+                                    )
+                                }
+                            }
+
                             Spacer(Modifier.weight(1f))
                             HorizontalDivider(color = NovaOutline.copy(alpha = 0.5f))
                             Spacer(Modifier.height(10.dp))
