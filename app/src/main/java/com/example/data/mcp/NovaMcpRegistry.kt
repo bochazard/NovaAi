@@ -67,6 +67,7 @@ object NovaMcpRegistry {
             sessionId = connection.sessionId,
             toolCount = connection.tools.size,
         )
+        changed()
     }
 
     fun disconnect(endpoint: String) {
@@ -74,6 +75,7 @@ object NovaMcpRegistry {
             tools.remove(it); permissions.remove(it)
         }
         servers.remove(endpoint)
+        changed()
     }
 
     fun setPermission(exposedName: String, permission: Permission) {
