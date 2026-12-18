@@ -54,6 +54,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.mcp.NovaMcpClient
+import com.example.data.mcp.NovaMcpRegistry
 import kotlinx.coroutines.launch
 import com.example.data.model.DEFAULT_NOVA_BACKEND_URL
 import com.example.data.model.NovaProject
@@ -133,7 +134,12 @@ fun McpHubScreen(
                                 mcpConnecting = true
                                 mcpError = null
                                 mcpConnection = null
-                                runCatching { NovaMcpClient(universalEndpoint.trim()).connect() }
+                                runCatching {
+                                    val client = NovaMcpClient(universalEndpoint.trim())
+                                    val connection = client.connect()
+                                    NovaMcpRegistry.register(universalEndpoint.trim(), client, connection)
+                                    connection
+                                }
                                     .onSuccess { mcpConnection = it }
                                     .onFailure { mcpError = it.message ?: "Could not connect to MCP server." }
                                 mcpConnecting = false
