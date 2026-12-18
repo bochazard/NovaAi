@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.data.mcp.NovaMcpOAuth
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -325,7 +326,12 @@ private fun NovaAuthenticatedShell(
 
     LaunchedEffect(pendingOAuthUri) {
         val uri = pendingOAuthUri ?: return@LaunchedEffect
-        viewModel.handleRobloxOAuthCallback(uri.toString())
+        if (uri.host == "oauth" && uri.path == "/mcp") {
+            runCatching { NovaMcpOAuth.complete(uri.toString()) }
+                .onFailure { viewModel.clearFeedback() }
+        } else {
+            viewModel.handleRobloxOAuthCallback(uri.toString())
+        }
         onConsumePendingOAuth()
     }
 
