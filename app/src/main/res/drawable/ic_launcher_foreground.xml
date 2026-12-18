@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/nova_launcher_fg_1797397723091"
+        android:drawable="@drawable/nova_ai_logo"
         android:gravity="center" />
 </layer-list>

@@ -117,6 +117,10 @@ jobs:
             echo "Using GOOGLE_SERVICES_JSON secret."
           elif [ -f app/google-services.json ]; then
             echo "Using repository app/google-services.json."
+          elif ls public/assets/aistudio/google-services*.json >/dev/null 2>&1; then
+            bundled_gs=$(ls -1t public/assets/aistudio/google-services*.json | head -n1)
+            cp "$bundled_gs" app/google-services.json
+            echo "Restored app/google-services.json from $bundled_gs."
           fi
           if [ -n "${DEBUG_KEYSTORE_BASE64:-}" ]; then
             printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > debug.keystore
@@ -125,7 +129,7 @@ jobs:
             tr -d '\r\n ' < debug.keystore.base64 | base64 --decode > debug.keystore
             echo "Using repository debug.keystore.base64 signing key."
           else
-            echo "::warning::Neither DEBUG_KEYSTORE_BASE64 nor debug.keystore.base64 is present; temporary key may fail Google Sign-In."
+            echo "::warning::Neither DEBUG_KEYSTORE_BASE64 nor debug.keystore.base64 is present; Google Sign-In requires DEBUG_KEYSTORE_BASE64 secret (SHA-1 51:F6:29:47:0F:B2:7B:ED:F2:06:50:7C:CE:DF:60:93:7E:27:64:50)."
             keytool -genkeypair -v -keystore debug.keystore -storepass android \
               -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
               -validity 10000 -dname "CN=Android Debug,O=Android,C=US"

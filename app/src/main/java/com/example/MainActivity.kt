@@ -250,10 +250,10 @@ fun AppContent(
                 onExitSession = {},
             )
         }
-    } else if (!firebaseReady && standaloneEntered) {
+    } else if (standaloneEntered) {
         NovaAuthenticatedShell(
             currentUserId = "standalone_operator",
-            userEmail = "Backend Mode (No Firebase Config)",
+            userEmail = "Local & AI Mode (No Cloud Sync)",
             firebaseReady = false,
             pendingOAuthUri = pendingOAuthUri,
             onConsumePendingOAuth = onConsumePendingOAuth,

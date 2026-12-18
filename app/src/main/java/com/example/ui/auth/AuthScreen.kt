@@ -143,15 +143,17 @@ private suspend fun launchGoogleBrowserOAuth(activity: Activity) {
 private fun formatGoogleAuthError(error: Throwable): String {
     val msg = error.localizedMessage.orEmpty()
     return when {
-        msg.contains("10:", ignoreCase = true) ||
+        msg.contains("certificate hash", ignoreCase = true) ||
+            msg.contains("CERT_HASH", ignoreCase = true) ||
+            msg.contains("10:", ignoreCase = true) ||
             msg.contains("DEVELOPER_ERROR", ignoreCase = true) ||
             msg.contains("12500", ignoreCase = true) ->
-            "Google Sign-In configuration mismatch (SHA-1 / OAuth client). Ensure the APK was signed with the registered debug.keystore or use 'Sign in with Browser (Google)' below."
+            "This build's signing SHA-1 does not match Firebase Google Sign-In. Install the AI Studio APK or add DEBUG_KEYSTORE_BASE64 in GitHub Secrets, or continue in Local Mode below."
         msg.contains("canceled", ignoreCase = true) ||
             msg.contains("cancelled", ignoreCase = true) ->
-            "Google Sign-In was cancelled before completion. Tap 'Sign in with Browser (Google)' if your device blocks the native credential sheet."
+            "Google Sign-In was cancelled before completion. Tap 'Sign in with Browser (Google)' or continue in Local Mode below."
         msg.isNotBlank() -> msg
-        else -> "Google Sign-In failed. Ensure a Google account or browser is available and try again."
+        else -> "Google Sign-In failed. Ensure a Google account or browser is available, or continue in Local Mode below."
     }
 }
 
@@ -416,21 +418,12 @@ fun AuthScreen(
             verticalArrangement = Arrangement.spacedBy(18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Surface(
-                shape = CircleShape,
-                color = NovaSurface,
-                border = BorderStroke(1.dp, NovaOutline),
-                modifier = Modifier.size(64.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = "NOVA AI emblem",
-                        tint = NovaVioletBright,
-                        modifier = Modifier.size(32.dp),
-                    )
-                }
-            }
+            Image(
+                painter = painterResource(id = R.drawable.nova_ai_logo),
+                contentDescription = "NOVA AI logo",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(92.dp),
+            )
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -625,6 +618,28 @@ fun AuthScreen(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text("Sign in with Browser (Google)")
+                        }
+
+                        if (errorMessage != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    errorMessage = null
+                                    onEnterStandaloneMode()
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("continue_local_mode_button"),
+                                shape = RoundedCornerShape(99.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.RocketLaunch,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("Continue in Local Mode")
+                            }
                         }
                     } else {
                         Button(

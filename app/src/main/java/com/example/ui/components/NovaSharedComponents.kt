@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,13 +39,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.ui.graphics.Brush
+import com.example.R
 import com.example.ui.theme.NovaLavenderGlow
 import com.example.ui.theme.NovaObsidian
 import com.example.ui.theme.NovaOutline
@@ -70,15 +73,18 @@ fun NovaSparkleEmblem(
     Surface(
         modifier = modifier.size(sizeDp.dp),
         shape = CircleShape,
-        color = NovaSurfaceElevated,
-        border = BorderStroke(1.dp, NovaVioletBright.copy(alpha = 0.35f)),
+        color = NovaObsidian,
+        border = BorderStroke(1.dp, NovaVioletBright.copy(alpha = 0.45f)),
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = Icons.Rounded.AutoAwesome,
-                contentDescription = null,
-                tint = NovaVioletBright,
-                modifier = Modifier.size((sizeDp * 0.58f).dp),
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding((sizeDp * 0.12f).dp),
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.nova_ai_logo),
+                contentDescription = "NOVA AI logo",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size((sizeDp * 0.76f).dp),
             )
         }
     }
