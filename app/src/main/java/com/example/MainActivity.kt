@@ -328,7 +328,8 @@ private fun NovaAuthenticatedShell(
         val uri = pendingOAuthUri ?: return@LaunchedEffect
         if (uri.host == "oauth" && uri.path == "/mcp") {
             runCatching { NovaMcpOAuth.complete(uri.toString()) }
-                .onFailure { viewModel.clearFeedback() }
+                .onSuccess { viewModel.setFeedback("MCP connector authorized and connected. NOVA discovered its tools.") }
+                .onFailure { error -> viewModel.setFeedback(error.message ?: "MCP authorization failed. Reconnect and try again.") }
         } else {
             viewModel.handleRobloxOAuthCallback(uri.toString())
         }
