@@ -29,6 +29,7 @@ class NovaMcpClient(
         val name: String,
         val description: String,
         val inputSchema: JsonObject,
+        val readOnly: Boolean,
     )
 
     data class Connection(
@@ -75,6 +76,7 @@ class NovaMcpClient(
                 name = name,
                 description = obj["description"]?.toString()?.trim('"').orEmpty(),
                 inputSchema = obj["inputSchema"] as? JsonObject ?: buildJsonObject {},
+                readOnly = ((obj["annotations"] as? JsonObject)?.get("readOnlyHint")?.toString()?.trim('"') == "true"),
             )
         }
         Connection(
