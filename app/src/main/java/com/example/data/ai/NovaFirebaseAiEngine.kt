@@ -4,6 +4,15 @@ import android.graphics.Bitmap
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.GenerativeBackend
+import com.google.firebase.ai.type.FunctionDeclaration
+import com.google.firebase.ai.type.FunctionResponsePart
+import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.Tool
+import com.example.data.mcp.NovaMcpRegistry
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import com.google.firebase.ai.type.content
 import kotlinx.coroutines.flow.collect
 
@@ -71,6 +80,18 @@ class NovaFirebaseAiEngine {
             }
         }
 
+        val connectedTools = NovaMcpRegistry.snapshot().take(128)
+        val tools = connectedTools.map { registered ->
+            val root = registered.inputSchema
+            val properties = root["properties"]?.jsonObject.orEmpty()
+            val required = root["required"]?.jsonArray?.mapNotNull { it.contentOrNull }.orEmpty()
+            FunctionDeclaration(
+                name = registered.exposedName,
+                description = registered.description.take(800),
+                parameters = properties.mapValues { (_, schema) -> schemaToFirebase(schema) },
+                optionalParameters = properties.keys.filterNot { it in required },
+            )
+        }
         val model = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
             modelName = when (assistantMode.uppercase()) {
                 "ARCHITECT", "MCP_ORCHESTRATOR" -> FAST_MODEL_NAME
@@ -78,6 +99,7 @@ class NovaFirebaseAiEngine {
                 else -> FAST_MODEL_NAME
             },
             systemInstruction = content { text(systemInstruction) },
+            tools = if (tools.isEmpty()) emptyList() else listOf(Tool.functionDeclarations(tools)),
         )
         onStatus("Connecting to NOVA…")
         val chat = model.startChat(history = history)
@@ -85,18 +107,67 @@ class NovaFirebaseAiEngine {
             attachedImage?.let { image(it) }
             text(prompt)
         }
-        val output = StringBuilder()
-        chat.sendMessageStream(request).collect { chunk ->
-            val text = chunk.text.orEmpty()
-            if (text.isNotEmpty()) {
-                output.append(text)
-                onChunk(output.toString())
+        var response = chat.sendMessage(request)
+        var toolRounds = 0
+        while (response.functionCalls.isNotEmpty() && toolRounds < 4) {
+            toolRounds++
+            val functionResponses = response.functionCalls.map { call ->
+                val target = connectedTools.firstOrNull { it.exposedName == call.name }
+                val result = if (target == null) {
+                    buildJsonObject { put("error", JsonPrimitive("Unknown or unavailable MCP tool.")) }
+                } else {
+                    runCatching {
+                        target.client.callTool(target.remoteName, kotlinx.serialization.json.JsonObject(call.args))
+                    }.fold(
+                        onSuccess = { value ->
+                            buildJsonObject { put("result", JsonPrimitive(value.toString())) }
+                        },
+                        onFailure = { error ->
+                            buildJsonObject { put("error", JsonPrimitive(error.message ?: "MCP tool failed.")) }
+                        },
+                    )
+                }
+                FunctionResponsePart(call.name, result, call.id)
+            }
+            response = chat.sendMessage(content(role = "user") {
+                functionResponses.forEach { part(it) }
+            })
+        }
+        val finalText = response.text.orEmpty().trim()
+        onChunk(finalText)
+        return finalText.also {
+            check(it.isNotBlank()) {
+                if (toolRounds >= 4) "NOVA reached the MCP tool-call limit. Ask it to continue."
+                else "Firebase AI returned an empty response. Check Firebase AI Logic and App Check setup."
             }
         }
-        return output.toString().trim().also {
-            check(it.isNotBlank()) {
-                "Firebase AI returned an empty response. Check Firebase AI Logic and App Check setup."
+    }
+
+    private fun schemaToFirebase(element: kotlinx.serialization.json.JsonElement): Schema {
+        val schema = element as? kotlinx.serialization.json.JsonObject ?: return Schema.string()
+        val description = schema["description"]?.contentOrNull
+        return when (schema["type"]?.contentOrNull?.lowercase()) {
+            "string" -> {
+                val values = schema["enum"]?.jsonArray?.mapNotNull { it.contentOrNull }.orEmpty()
+                if (values.isNotEmpty()) Schema.enumeration(values, description) else Schema.string(description)
             }
+            "integer" -> Schema.integer(description)
+            "number" -> Schema.double(description)
+            "boolean" -> Schema.boolean(description)
+            "array" -> Schema.array(
+                items = schema["items"]?.let(::schemaToFirebase) ?: Schema.string(),
+                description = description,
+            )
+            "object" -> {
+                val properties = schema["properties"]?.jsonObject.orEmpty()
+                val required = schema["required"]?.jsonArray?.mapNotNull { it.contentOrNull }.orEmpty()
+                Schema.obj(
+                    properties = properties.mapValues { (_, child) -> schemaToFirebase(child) },
+                    optionalProperties = properties.keys.filterNot { it in required },
+                    description = description,
+                )
+            }
+            else -> Schema.string(description)
         }
     }
 }
