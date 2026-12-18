@@ -52,6 +52,6 @@ object NovaMcpRegistry {
 
     /** AI can only execute tools the user explicitly marked Always allow. */
     fun snapshot(): List<RegisteredTool> = allTools().filter {
-        permissions[it.exposedName] == Permission.ALWAYS_ALLOW && it.readOnly
+        permissions[it.exposedName] == Permission.ALWAYS_ALLOW
     }
 }
