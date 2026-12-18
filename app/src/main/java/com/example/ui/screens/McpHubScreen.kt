@@ -52,6 +52,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.mcp.NovaMcpClient
+import kotlinx.coroutines.launch
 import com.example.data.model.DEFAULT_NOVA_BACKEND_URL
 import com.example.data.model.NovaProject
 import com.example.data.remote.RobloxAccountLink
@@ -84,6 +86,11 @@ fun McpHubScreen(
         mutableStateOf(savedUrl)
     }
     val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    var universalEndpoint by remember { mutableStateOf("") }
+    var mcpConnection by remember { mutableStateOf<NovaMcpClient.Connection?>(null) }
+    var mcpConnecting by remember { mutableStateOf(false) }
+    var mcpError by remember { mutableStateOf<String?>(null) }
     val isConnectingOrAnalyzing = backendState.isRefreshing || studioAnalysisState is UiState.Loading
     val manifestReachable = backendState.manifest?.reachable == true
 
@@ -94,6 +101,65 @@ fun McpHubScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        // Universal MCP server connection (separate from NOVA CONNECT plugin)
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = NovaSurface),
+                border = BorderStroke(1.dp, if (mcpConnection != null) NovaEmerald.copy(alpha = 0.5f) else NovaVioletBright.copy(alpha = 0.35f)),
+                shape = MaterialTheme.shapes.large,
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text("Universal MCP Servers", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Connect any MCP server that exposes a Streamable HTTP endpoint. This connection is independent of the Roblox plugin.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = universalEndpoint,
+                        onValueChange = { universalEndpoint = it },
+                        label = { Text("MCP server URL") },
+                        placeholder = { Text("https://server.example/mcp") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("universal_mcp_endpoint"),
+                    )
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                mcpConnecting = true
+                                mcpError = null
+                                mcpConnection = null
+                                runCatching { NovaMcpClient(universalEndpoint.trim()).connect() }
+                                    .onSuccess { mcpConnection = it }
+                                    .onFailure { mcpError = it.message ?: "Could not connect to MCP server." }
+                                mcpConnecting = false
+                            }
+                        },
+                        enabled = universalEndpoint.startsWith("http") && !mcpConnecting,
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                    ) {
+                        if (mcpConnecting) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        else Text("Connect & Discover Tools")
+                    }
+                    mcpError?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    mcpConnection?.let { connection ->
+                        Text("Connected • ${connection.tools.size} tools discovered", color = NovaEmerald, fontWeight = FontWeight.SemiBold)
+                        connection.tools.forEach { tool ->
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(tool.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                                if (tool.description.isNotBlank()) Text(tool.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Connect Plugin Header + MCP Endpoint Binding
         item {
             Card(
