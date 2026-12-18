@@ -46,7 +46,7 @@ class NovaMcpClient(
         .callTimeout(75, TimeUnit.SECONDS)
         .build()
     @Volatile private var sessionId: String? = null
-    @Volatile private var protocolVersion = "2025-03-26"
+    @Volatile private var protocolVersion = "2025-11-25"
 
     suspend fun connect(): Connection = withContext(Dispatchers.IO) {
         require(endpoint.startsWith("https://") || endpoint.startsWith("http://")) {
@@ -155,6 +155,13 @@ class NovaMcpClient(
             .header("Accept", "application/json, text/event-stream")
             .header("MCP-Protocol-Version", protocolVersion)
             .header("Mcp-Method", payload["method"]?.toString()?.trim('"').orEmpty())
+            .apply {
+                val method = payload["method"]?.toString()?.trim('"')
+                if (method == "tools/call") {
+                    val toolName = (payload["params"] as? JsonObject)?.get("name")?.toString()?.trim('"')
+                    if (!toolName.isNullOrBlank()) header("Mcp-Name", toolName)
+                }
+            }
             .apply {
                 sessionId?.let { header("Mcp-Session-Id", it) }
                 bearerToken?.takeIf(String::isNotBlank)?.let { header("Authorization", "Bearer $it") }
