@@ -45,28 +45,42 @@ object NovaMcpOAuth {
     suspend fun begin(client: NovaMcpClient, endpoint: String): String = withContext(Dispatchers.IO) {
         val origin = Uri.parse(endpoint)
         val root = origin.scheme + "://" + origin.host
-        val resourceMetadata = runCatching { getJson(root + "/.well-known/oauth-protected-resource") }
-            .recoverCatching { getJson(endpoint.trimEnd('/') + "/.well-known/oauth-protected-resource") }
+        val resourcePath = Uri.parse(endpoint).encodedPath.orEmpty().trim('/')
+        val pathAwareMetadata = root + "/.well-known/oauth-protected-resource" +
+            if (resourcePath.isBlank()) "" else "/$resourcePath"
+        val resourceMetadata = runCatching { getJson(pathAwareMetadata) }
+            .recoverCatching { getJson(root + "/.well-known/oauth-protected-resource") }
             .getOrElse { throw IOException("MCP OAuth discovery failed: " + (it.message ?: "Protected Resource Metadata unavailable.")) }
         val issuer = resourceMetadata["authorization_servers"]?.jsonArray?.firstOrNull()?.toString()?.trim('"')
             ?: throw IOException("MCP server did not publish authorization_servers in Protected Resource Metadata.")
-        val authMetadata = getJson(issuer.trimEnd('/') + "/.well-known/oauth-authorization-server")
+        val issuerUri = Uri.parse(issuer)
+        val issuerPath = issuerUri.encodedPath.orEmpty().trim('/')
+        val authMetadataUrl = issuer.trimEnd('/') + "/.well-known/oauth-authorization-server"
+        val authMetadata = runCatching { getJson(authMetadataUrl) }
+            .recoverCatching { getJson(issuer.trimEnd('/') + "/.well-known/openid-configuration") }
+            .getOrElse { throw IOException("OAuth authorization-server metadata discovery failed: " + (it.message ?: "No RFC 8414 or OIDC metadata.")) }
         val authorizationEndpoint = authMetadata["authorization_endpoint"]?.toString()?.trim('"')
             ?: throw IOException("OAuth metadata is missing authorization_endpoint.")
         val tokenEndpoint = authMetadata["token_endpoint"]?.toString()?.trim('"')
             ?: throw IOException("OAuth metadata is missing token_endpoint.")
-        val registrationEndpoint = authMetadata["registration_endpoint"]?.toString()?.trim('"')
-            ?: throw IOException("This server requires a pre-registered OAuth client; dynamic registration is unavailable.")
-        val registration = buildJsonObject {
-            put("client_name", "NOVA AI")
-            put("redirect_uris", buildJsonArray { add(JsonPrimitive(REDIRECT_URI)) })
-            put("grant_types", buildJsonArray { add(JsonPrimitive("authorization_code")); add(JsonPrimitive("refresh_token")) })
-            put("response_types", buildJsonArray { add(JsonPrimitive("code")) })
-            put("token_endpoint_auth_method", "none")
+        val metadataClientId = if (authMetadata["client_id_metadata_document_supported"]?.toString()?.trim('"') == "true") {
+            "https://bochazard.github.io/NovaAi/mcp-client-metadata.json"
+        } else null
+        val clientId = metadataClientId ?: run {
+            val registrationEndpoint = authMetadata["registration_endpoint"]?.toString()?.trim('"')
+                ?: throw IOException("Server supports neither NOVA client metadata documents nor dynamic registration. Add a pre-registered OAuth client.")
+            val registration = buildJsonObject {
+                put("client_name", "NOVA AI")
+                put("application_type", "native")
+                put("redirect_uris", buildJsonArray { add(JsonPrimitive(REDIRECT_URI)) })
+                put("grant_types", buildJsonArray { add(JsonPrimitive("authorization_code")); add(JsonPrimitive("refresh_token")) })
+                put("response_types", buildJsonArray { add(JsonPrimitive("code")) })
+                put("token_endpoint_auth_method", "none")
+            }
+            val registered = postJson(registrationEndpoint, registration)
+            registered["client_id"]?.toString()?.trim('"')
+                ?: throw IOException("OAuth registration did not return a client_id.")
         }
-        val registered = postJson(registrationEndpoint, registration)
-        val clientId = registered["client_id"]?.toString()?.trim('"')
-            ?: throw IOException("OAuth registration did not return a client_id.")
         val verifier = randomToken(32)
         val state = randomToken(24)
         val challenge = Base64.encodeToString(
