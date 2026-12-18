@@ -156,14 +156,6 @@ class NovaMcpClient(
             .header("Content-Type", "application/json")
             .header("Accept", "application/json, text/event-stream")
             .header("MCP-Protocol-Version", protocolVersion)
-            .header("Mcp-Method", payload["method"]?.toString()?.trim('"').orEmpty())
-            .apply {
-                val method = payload["method"]?.toString()?.trim('"')
-                if (method == "tools/call") {
-                    val toolName = (payload["params"] as? JsonObject)?.get("name")?.toString()?.trim('"')
-                    if (!toolName.isNullOrBlank()) header("Mcp-Name", toolName)
-                }
-            }
             .apply {
                 sessionId?.let { header("Mcp-Session-Id", it) }
                 bearerToken?.takeIf(String::isNotBlank)?.let { header("Authorization", "Bearer $it") }
