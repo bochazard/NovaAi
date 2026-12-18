@@ -3,6 +3,9 @@ package com.example.data.mcp
 import kotlinx.serialization.json.JsonObject
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /** Runtime registry for MCP sessions and per-tool user permissions. */
 object NovaMcpRegistry {
@@ -31,6 +34,9 @@ object NovaMcpRegistry {
     private val tools = ConcurrentHashMap<String, RegisteredTool>()
     private val permissions = ConcurrentHashMap<String, Permission>()
     private val servers = ConcurrentHashMap<String, Server>()
+    private val _revision = MutableStateFlow(0L)
+    val revision: StateFlow<Long> = _revision.asStateFlow()
+    private fun changed() { _revision.value = _revision.value + 1L }
 
     fun register(label: String, client: NovaMcpClient, connection: NovaMcpClient.Connection) {
         val previousNames = tools.values.filter { it.serverLabel == label }.map { it.exposedName }
@@ -71,11 +77,11 @@ object NovaMcpRegistry {
     }
 
     fun setPermission(exposedName: String, permission: Permission) {
-        if (tools.containsKey(exposedName)) permissions[exposedName] = permission
+        if (tools.containsKey(exposedName)) { permissions[exposedName] = permission; changed() }
     }
 
     fun setServerPermission(endpoint: String, permission: Permission) {
-        tools.values.filter { it.serverLabel == endpoint }.forEach { permissions[it.exposedName] = permission }
+        tools.values.filter { it.serverLabel == endpoint }.forEach { permissions[it.exposedName] = permission }; changed()
     }
 
     fun permission(exposedName: String): Permission =
