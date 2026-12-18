@@ -131,6 +131,7 @@ fun McpHubScreen(
                 val client = NovaMcpClient(endpoint)
                 val connection = client.connect()
                 NovaMcpRegistry.register(endpoint, client, connection)
+                restoreConnectorPermissions(endpoint)
             }.onFailure { mcpError = "A saved MCP connector needs reconnecting. Open it and sign in again if requested." }
         }
     }
