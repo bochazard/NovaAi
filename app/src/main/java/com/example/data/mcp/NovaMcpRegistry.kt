@@ -41,7 +41,7 @@ object NovaMcpRegistry {
 
     fun register(label: String, client: NovaMcpClient, connection: NovaMcpClient.Connection) {
         val previousNames = tools.values.filter { it.serverLabel == label }.map { it.exposedName }
-        previousNames.forEach { tools.remove(it); permissions.remove(it) }
+        previousNames.forEach { tools.remove(it) }
         val uri = runCatching { URI(label) }.getOrNull()
         val identity = (uri?.host.orEmpty() + "_" + uri?.path.orEmpty()).ifBlank { label }
         val safeLabel = identity.replace(Regex("[^A-Za-z0-9_]"), "_").take(32).ifBlank { "server" }
