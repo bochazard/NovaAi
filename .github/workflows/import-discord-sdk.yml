@@ -1,0 +1,45 @@
+name: Import Discord Social SDK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import-sdk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download SDK files from Google Drive
+        run: |
+          python -m pip install --disable-pip-version-check gdown
+          mkdir -p sdk
+          gdown --id 16DWsxrch1x38gIlkyD4mVWbL14sEjmYc -O sdk/discord_partner_sdk.aar
+          gdown --id 1kchx1hQCkFlMXaQrdpGh26bscXg3Xc4Z -O sdk/libdiscord_partner_sdk.so
+          test -s sdk/discord_partner_sdk.aar
+          test -s sdk/libdiscord_partner_sdk.so
+          ls -lh sdk/
+
+      - name: Inspect SDK package and native library
+        run: |
+          echo "=== AAR contents ==="
+          unzip -l sdk/discord_partner_sdk.aar | head -100
+          echo "=== Native library ==="
+          file sdk/libdiscord_partner_sdk.so
+          readelf -h sdk/libdiscord_partner_sdk.so | grep -E 'Class:|Machine:'
+          mkdir -p sdk/aar-inspection
+          unzip -q sdk/discord_partner_sdk.aar -d sdk/aar-inspection
+          find sdk/aar-inspection -maxdepth 4 -type f | sort | head -150
+
+      - name: Create draft SDK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view discord-sdk-files >/dev/null 2>&1; then
+            gh release upload discord-sdk-files sdk/discord_partner_sdk.aar sdk/libdiscord_partner_sdk.so --clobber
+          else
+            gh release create discord-sdk-files sdk/discord_partner_sdk.aar sdk/libdiscord_partner_sdk.so \
+              --draft \
+              --title "Discord Social SDK Files" \
+              --notes "Temporary Android SDK binaries for NOVA AI Discord Rich Presence integration."
+          fi
