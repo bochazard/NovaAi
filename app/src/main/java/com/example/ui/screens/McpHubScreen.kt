@@ -282,7 +282,14 @@ fun McpHubScreen(
                                             mcpConnection = connection
                                             permissionRevision++
                                         } catch (error: Throwable) {
-                                            mcpError = error.message ?: "Reconnect failed."
+                                            val message = error.message.orEmpty()
+                                            if (message.contains("authentication", true) || message.contains("HTTP 401") || message.contains("HTTP 403")) {
+                                                runCatching {
+                                                    val authUrl = (NovaMcpRegistry.clientFor(server.endpoint) ?: NovaMcpClient(server.endpoint)).beginOAuth()
+                                                    context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(authUrl)))
+                                                    mcpError = "Connector authorization expired. Sign in again to reconnect."
+                                                }.onFailure { mcpError = it.message ?: "Could not restart connector authorization." }
+                                            } else mcpError = message.ifBlank { "Reconnect failed." }
                                         } finally { mcpConnecting = false }
                                     }
                                 }, enabled = !mcpConnecting) {
