@@ -8,6 +8,8 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
+val discordSdkAar = file("libs/discord_partner_sdk.aar")
+
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
@@ -15,6 +17,13 @@ android {
   defaultConfig {
     applicationId = "com.aistudio.novaai.vqxkzm"
     minSdk = 24
+    buildConfigField("boolean", "DISCORD_SOCIAL_SDK_AVAILABLE", discordSdkAar.exists().toString())
+    if (discordSdkAar.exists()) {
+      ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+      externalNativeBuild {
+        cmake { cppFlags += "-std=c++20" }
+      }
+    }
     targetSdk = 36
     versionCode = 30
     versionName = "1.0.0"
@@ -55,6 +64,16 @@ android {
       signingConfig = signingConfigs.getByName("debugConfig")
     }
   }
+  if (discordSdkAar.exists()) {
+    ndkVersion = "27.2.12479018"
+    externalNativeBuild {
+      cmake {
+        path = file("src/main/cpp/CMakeLists.txt")
+        version = "3.22.1"
+      }
+    }
+  }
+
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
@@ -62,6 +81,7 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+    prefab = discordSdkAar.exists()
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {
@@ -83,6 +103,7 @@ googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.W
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {
+  if (discordSdkAar.exists()) implementation(files(discordSdkAar))
   implementation(platform(libs.androidx.compose.bom))
   implementation(platform(libs.firebase.bom))
   // implementation(libs.accompanist.permissions)
