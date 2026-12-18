@@ -113,6 +113,8 @@ object NovaMcpOAuth {
         }
         p.client.bearerToken = token["access_token"]?.toString()?.trim('"')
             ?: throw IOException("OAuth token response did not include access_token.")
+        val connection = p.client.connect()
+        NovaMcpRegistry.register(p.resource, p.client, connection)
         pending = null
     }
 
