@@ -13,7 +13,7 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "dev.nova.ai"
+    applicationId = "com.aistudio.novaai.vqxkzm"
     minSdk = 24
     targetSdk = 36
     versionCode = 29
