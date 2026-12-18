@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicLong
  */
 class NovaMcpClient(
     private val endpoint: String,
-    private val bearerToken: String? = null,
+    bearerToken: String? = null,
 ) {
     data class Tool(
         val name: String,
@@ -46,8 +46,11 @@ class NovaMcpClient(
         .readTimeout(60, TimeUnit.SECONDS)
         .callTimeout(75, TimeUnit.SECONDS)
         .build()
+    @Volatile internal var bearerToken: String? = bearerToken
     @Volatile private var sessionId: String? = null
     @Volatile private var protocolVersion = "2025-11-25"
+
+    suspend fun beginOAuth(): String = NovaMcpOAuth.begin(this, endpoint)
 
     suspend fun connect(): Connection = withContext(Dispatchers.IO) {
         require(endpoint.startsWith("https://") || endpoint.startsWith("http://")) {
