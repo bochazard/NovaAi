@@ -19,7 +19,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.security.MessageDigest
 import java.security.SecureRandom
-import java.util.Base64
+import android.util.Base64
 import java.util.concurrent.TimeUnit
 
 /** MCP OAuth authorization-code flow with PKCE for Android public clients. */
@@ -69,8 +69,9 @@ object NovaMcpOAuth {
             ?: throw IOException("OAuth registration did not return a client_id.")
         val verifier = randomToken(32)
         val state = randomToken(24)
-        val challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(
-            MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII))
+        val challenge = Base64.encodeToString(
+            MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII)),
+            Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
         )
         pending = Pending(client, tokenEndpoint, clientId, verifier, state, endpoint)
         Uri.parse(authorizationEndpoint).buildUpon()
@@ -141,6 +142,6 @@ object NovaMcpOAuth {
     private fun randomToken(bytes: Int): String {
         val data = ByteArray(bytes)
         SecureRandom().nextBytes(data)
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(data)
+        return Base64.encodeToString(data, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
     }
 }
