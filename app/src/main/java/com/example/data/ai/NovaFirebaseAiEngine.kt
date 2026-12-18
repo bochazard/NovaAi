@@ -51,9 +51,16 @@ class NovaFirebaseAiEngine {
             """.trimIndent()
         }
 
-        val history = recentHistory.takeLast(8).joinToString("\n") { (role, text) ->
-            "${role.uppercase()}: ${text.take(1200)}"
-        }
+        val history = recentHistory.takeLast(8)
+            .filter { it.second.isNotBlank() }
+            .mapNotNull { (role, message) ->
+                val firebaseRole = when (role.uppercase()) {
+                    "USER" -> "user"
+                    "NOVA", "MODEL", "ASSISTANT" -> "model"
+                    else -> null
+                } ?: return@mapNotNull null
+                content(role = firebaseRole) { text(message.take(1800)) }
+            }
         val systemInstruction = buildString {
             append("You are NOVA.\n")
             append(profileInstructions)
@@ -67,22 +74,14 @@ class NovaFirebaseAiEngine {
             modelName = MODEL_NAME,
             systemInstruction = content { text(systemInstruction) },
         )
-        val fullPrompt = buildString {
-            if (history.isNotBlank()) {
-                append("Recent conversation:\n")
-                append(history)
-                append("\n\n")
-            }
-            append("User: ")
-            append(prompt)
-        }
-        onStatus("Connecting to NOVA cloud AI…")
+        onStatus("Connecting to NOVA…")
+        val chat = model.startChat(history = history)
         val request = content {
             attachedImage?.let { image(it) }
-            text(fullPrompt)
+            text(prompt)
         }
         val output = StringBuilder()
-        model.generateContentStream(request).collect { chunk ->
+        chat.sendMessageStream(request).collect { chunk ->
             val text = chunk.text.orEmpty()
             if (text.isNotEmpty()) {
                 output.append(text)
