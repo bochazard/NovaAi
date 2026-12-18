@@ -96,6 +96,7 @@ import com.example.data.remote.NovaBackendRepository
 import com.example.data.remote.RobloxConnectionStore
 import com.example.data.remote.RobloxOAuthHelper
 import com.example.security.configureAppCheck
+import com.example.security.ensureFirebaseInitialized
 import com.example.ui.NovaEcosystemViewModel
 import com.example.ui.UiState
 import com.example.ui.auth.AuthScreen
@@ -219,7 +220,7 @@ fun AppContent(
     onConsumePendingOAuth: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val firebaseReady = remember(context) { FirebaseApp.getApps(context).isNotEmpty() }
+    val firebaseReady = remember(context) { ensureFirebaseInitialized(context) != null }
     var currentUser by remember(firebaseReady) {
         mutableStateOf(if (firebaseReady) Firebase.auth.currentUser else null)
     }

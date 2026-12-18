@@ -339,4 +339,14 @@ class ExampleRobolectricTest {
         assertEquals("Always", NovaMcpRegistry.aggregateServerPermissionLabel(NovaMcpRegistry.BUILTIN_ENDPOINT))
         assertTrue(NovaMcpRegistry.assistantContext().contains("NOVA AI MCP"))
     }
+
+    @Test
+    fun `firebase app initializes cleanly with project config or fallback options`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val firebaseApp = com.example.security.ensureFirebaseInitialized(context)
+        assertTrue(firebaseApp != null)
+        assertEquals("gen-lang-client-0694901727", firebaseApp?.options?.projectId)
+        assertEquals("1:479900078060:android:90ba4b39a067386539fac9", firebaseApp?.options?.applicationId)
+        assertEquals("1.0.0", BuildConfig.VERSION_NAME)
+    }
 }

@@ -102,7 +102,7 @@ class NovaEcosystemViewModel(
     private val robloxStore: RobloxConnectionStore? = null,
     private val appContext: Context? = null,
 ) : ViewModel() {
-    private val firebaseAiEngine = NovaFirebaseAiEngine()
+    private val firebaseAiEngine = NovaFirebaseAiEngine(appContext)
 
     private val _selectedProjectId = MutableStateFlow<String?>(null)
     val selectedProjectId: StateFlow<String?> = _selectedProjectId.asStateFlow()
@@ -712,21 +712,40 @@ class NovaEcosystemViewModel(
                     }.onFailure { Log.w(TAG, "Could not persist inference audit.", it) }
                 }
                 _engineStreamState.value = EngineStreamState.Idle
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "NOVA Firebase AI timed out.", e)
+                runCatching {
+                    recordAudit(
+                        projectId = project.id,
+                        channel = AuditChannel.NOVA_ENGINE,
+                        action = "firebase_ai_inference",
+                        target = project.name,
+                        status = AuditStatus.ERROR,
+                        detail = "Inference timed out after fallback.",
+                    )
+                }
+                _engineStreamState.value = EngineStreamState.Error(
+                    "NOVA cloud AI timed out. Please try again."
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "NOVA Firebase AI inference failed.", e)
-                recordAudit(
-                    projectId = project.id,
-                    channel = AuditChannel.NOVA_ENGINE,
-                    action = "firebase_ai_inference",
-                    target = project.name,
-                    status = AuditStatus.ERROR,
-                    detail = e.message ?: "Local inference failed.",
+                val friendlyError = buildAppCheckErrorMessage(
+                    e = e,
+                    fallback = "NOVA cloud AI could not generate a response.",
                 )
-                _engineStreamState.value = EngineStreamState.Error(
-                    e.message ?: "NOVA cloud AI could not generate a response."
-                )
+                runCatching {
+                    recordAudit(
+                        projectId = project.id,
+                        channel = AuditChannel.NOVA_ENGINE,
+                        action = "firebase_ai_inference",
+                        target = project.name,
+                        status = AuditStatus.ERROR,
+                        detail = friendlyError,
+                    )
+                }.onFailure { Log.w(TAG, "Could not persist inference error audit.", it) }
+                _engineStreamState.value = EngineStreamState.Error(friendlyError)
             }
         }
     }
@@ -1283,11 +1302,15 @@ private fun argString(args: Map<String, JsonElement>, key: String, default: Stri
                     status = AuditStatus.SUCCESS,
                     detail = "Generated ${plan.steps.size} plan steps using Firebase AI Logic.",
                 )
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Local autonomous planning timed out.", e)
+                _planState.value = PlanUiState.Error("Autonomous planning timed out. Please try again.")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Local autonomous planning failed.", e)
-                _planState.value = PlanUiState.Error(e.message ?: "Local planning failed.")
+                val friendlyError = buildAppCheckErrorMessage(e, "Autonomous planning failed.")
+                _planState.value = PlanUiState.Error(friendlyError)
             }
         }
     }

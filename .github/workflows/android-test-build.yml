@@ -149,3 +149,34 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Release 1.0.0 APK and delete only previous latest release
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          NEW_TAG="v1.0.0.${{ github.run_number }}"
+          APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
+          RELEASE_APK="NOVA-AI-1.0.0.apk"
+          test -f "$APK_SRC"
+          cp "$APK_SRC" "$RELEASE_APK"
+
+          prev_latest_tag=$(gh api "repos/${{ github.repository }}/releases?per_page=100" \
+            --jq '[.[] | select(.draft == false and .tag_name != "discord-sdk-files")] | sort_by(.published_at // .created_at) | reverse | .[0].tag_name // ""')
+          echo "Previous latest non-draft release: ${prev_latest_tag:-none}"
+
+          if gh release view "$NEW_TAG" >/dev/null 2>&1; then
+            gh release upload "$NEW_TAG" "$RELEASE_APK" --clobber
+          else
+            gh release create "$NEW_TAG" "$RELEASE_APK" \
+              --title "NOVA AI 1.0.0 (#${{ github.run_number }})" \
+              --notes "NOVA AI v1.0.0 (Build #${{ github.run_number }}). Fixes Firebase initialization & Cloud AI, bundles Google Sign-In configuration, unifies all NOVA tools in MCP Connectors, and enables Discord Rich Presence." \
+              --latest
+          fi
+
+          if [ -n "${prev_latest_tag:-}" ] && [ "$prev_latest_tag" != "$NEW_TAG" ]; then
+            echo "Deleting only the previous latest release: $prev_latest_tag"
+            gh release delete "$prev_latest_tag" --cleanup-tag --yes || true
+          fi
+

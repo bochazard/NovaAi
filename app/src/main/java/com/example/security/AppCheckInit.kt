@@ -35,24 +35,27 @@ data class AppCheckDiagnostics(
     val customDebugToken: String = "",
 )
 
-private fun ensureFirebaseInitialized(context: Context): FirebaseApp? {
+fun ensureFirebaseInitialized(context: Context): FirebaseApp? {
     val appContext = context.applicationContext ?: context
-    if (FirebaseApp.getApps(appContext).isEmpty()) {
-        try {
-            FirebaseApp.initializeApp(appContext)
-        } catch (e: Exception) {
-            Log.w(TAG, "google-services.json absent; using fallback FirebaseOptions", e)
-            val options = FirebaseOptions.Builder()
-                .setApplicationId("1:479900078060:android:90ba4b39a067386539fac9")
-                .setApiKey("AIzaSyCaXrQ6mmS-jtmMEi7brlOPn59QeaTxfJY")
-                .setProjectId("gen-lang-client-0694901727")
-                .setStorageBucket("gen-lang-client-0694901727.firebasestorage.app")
-                .setGcmSenderId("479900078060")
-                .build()
-            FirebaseApp.initializeApp(appContext, options)
-        }
-    }
-    return FirebaseApp.getApps(appContext).firstOrNull()
+    val existing = FirebaseApp.getApps(appContext).firstOrNull()
+    if (existing != null) return existing
+
+    val fromResources = runCatching { FirebaseApp.initializeApp(appContext) }.getOrNull()
+    if (fromResources != null) return fromResources
+
+    return runCatching {
+        Log.w(TAG, "google-services.json resources absent; initializing FirebaseApp with explicit FirebaseOptions")
+        val options = FirebaseOptions.Builder()
+            .setApplicationId("1:479900078060:android:90ba4b39a067386539fac9")
+            .setApiKey("AIzaSyCaXrQ6mmS-jtmMEi7brlOPn59QeaTxfJY")
+            .setProjectId("gen-lang-client-0694901727")
+            .setStorageBucket("gen-lang-client-0694901727.firebasestorage.app")
+            .setGcmSenderId("479900078060")
+            .build()
+        FirebaseApp.initializeApp(appContext, options)
+    }.onFailure { err ->
+        Log.e(TAG, "Fallback FirebaseApp initialization failed", err)
+    }.getOrNull() ?: FirebaseApp.getApps(appContext).firstOrNull()
 }
 
 private fun resolveRecaptchaSiteKey(context: Context): String {

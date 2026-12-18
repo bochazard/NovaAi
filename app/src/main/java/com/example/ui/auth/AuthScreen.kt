@@ -70,6 +70,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import com.example.BuildConfig
 import com.example.R
+import com.example.security.ensureFirebaseInitialized
 import com.example.ui.components.novaGeminiAuroraBrush
 import com.example.ui.theme.NovaAbyss
 import com.example.ui.theme.NovaCyanAccent
@@ -161,7 +162,7 @@ fun attemptAutoSignIn(
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope,
 ) {
-    if (FirebaseApp.getApps(context).isEmpty()) {
+    if (ensureFirebaseInitialized(context) == null) {
         onUnauthenticated()
         return
     }
@@ -219,8 +220,8 @@ fun onGoogleBrowserSignInClicked(
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
 ) {
-    if (FirebaseApp.getApps(context).isEmpty()) {
-        onAuthError("Firebase configuration (google-services.json) is not bundled in this APK.")
+    if (ensureFirebaseInitialized(context) == null) {
+        onAuthError("Firebase is not initialized yet. Verify Google configuration and retry.")
         return
     }
     val activity = context.findActivity() ?: run {
@@ -248,8 +249,8 @@ fun onGoogleSignInClicked(
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {},
 ) {
-    if (FirebaseApp.getApps(context).isEmpty()) {
-        onAuthError("Firebase configuration (google-services.json) is not bundled in this APK. Use Backend Mode below or add GOOGLE_SERVICES_JSON in GitHub Secrets.")
+    if (ensureFirebaseInitialized(context) == null) {
+        onAuthError("Firebase is not initialized yet. Use Backend Mode below or verify Firebase configuration.")
         return
     }
     val activity = context.findActivity() ?: run {

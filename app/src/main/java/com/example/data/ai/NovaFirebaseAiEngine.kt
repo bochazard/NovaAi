@@ -1,27 +1,94 @@
 package com.example.data.ai
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.util.Log
+import com.example.data.mcp.NovaMcpRegistry
+import com.example.security.ensureFirebaseInitialized
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
+import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.GenerativeBackend
+import com.google.firebase.ai.type.FunctionCallPart
 import com.google.firebase.ai.type.FunctionDeclaration
 import com.google.firebase.ai.type.FunctionResponsePart
+import com.google.firebase.ai.type.GenerativeBackend
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.Tool
-import com.example.data.mcp.NovaMcpRegistry
+import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import com.google.firebase.ai.type.content
 
 /** Cloud-backed NOVA inference through Firebase AI Logic. */
-class NovaFirebaseAiEngine {
+class NovaFirebaseAiEngine(
+    private val appContext: Context? = null,
+) {
     companion object {
+        private const val TAG = "NovaFirebaseAiEngine"
         const val MODEL_NAME = "gemini-4-hydrogen"
         const val FAST_MODEL_NAME = "gemini-3.5-flash-lite"
+        private const val PRIMARY_TIMEOUT_MS = 25_000L
+        private const val FALLBACK_TIMEOUT_MS = 35_000L
+
+        private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+        private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+        private val TRANSIENT_PHRASES = listOf(
+            "unavailable",
+            "overloaded",
+            "high demand",
+            "resource exhausted",
+            "resource_exhausted",
+            "quota",
+            "rate limit",
+            "too many requests",
+            "deadline exceeded",
+        )
+    }
+
+    private fun buildModel(
+        modelName: String,
+        level: ThinkingLevel,
+        systemInstruction: String,
+        tools: List<FunctionDeclaration>,
+    ): GenerativeModel = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+        modelName = modelName,
+        generationConfig = generationConfig {
+            thinkingConfig = thinkingConfig {
+                thinkingLevel = level
+            }
+        },
+        systemInstruction = content { text(systemInstruction) },
+        tools = if (tools.isEmpty()) emptyList() else listOf(Tool.functionDeclarations(tools)),
+    )
+
+    private fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) {
+            return true
+        }
+        if (e is ServerException) {
+            val message = e.message.orEmpty().lowercase()
+            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+                return false
+            }
+            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+                TRANSIENT_PHRASES.any { phrase -> phrase in message }
+        }
+        return false
     }
 
     suspend fun generate(
@@ -35,6 +102,13 @@ class NovaFirebaseAiEngine {
         onChunk: (String) -> Unit,
     ): String {
         require(prompt.isNotBlank()) { "Enter a message before sending." }
+
+        val initialized = runCatching {
+            appContext?.let { ensureFirebaseInitialized(it) } ?: FirebaseApp.getInstance()
+        }.getOrNull()
+        check(initialized != null) {
+            "Firebase is not initialized in this process. Verify google-services.json and restart NOVA AI."
+        }
 
         val profileInstructions = when (assistantMode.uppercase()) {
             "STUDIO_BUILDER" -> """
@@ -96,60 +170,118 @@ class NovaFirebaseAiEngine {
                 optionalParameters = properties.keys.filterNot { it in required },
             )
         }
-        val model = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
-            modelName = when (assistantMode.uppercase()) {
-                "ARCHITECT", "MCP_ORCHESTRATOR" -> FAST_MODEL_NAME
-                "STUDIO_BUILDER", "DEEP_REASONING" -> MODEL_NAME
-                else -> FAST_MODEL_NAME
-            },
-            systemInstruction = content { text(systemInstruction) },
-            tools = if (tools.isEmpty()) emptyList() else listOf(Tool.functionDeclarations(tools)),
-        )
+
+        val usePrimaryHydrogen = when (assistantMode.uppercase()) {
+            "STUDIO_BUILDER", "DEEP_REASONING" -> true
+            else -> false
+        }
+
+        val primaryModelName = if (usePrimaryHydrogen) MODEL_NAME else FAST_MODEL_NAME
+        val primaryLevel = if (usePrimaryHydrogen) ThinkingLevel.LOW else ThinkingLevel.MINIMAL
+
         onStatus("Connecting to NOVA…")
-        val chat = model.startChat(history = history)
-        val request = content {
-            attachedImage?.let { image(it) }
-            text(prompt)
-        }
-        var response = chat.sendMessage(request)
-        var toolRounds = 0
-        while (response.functionCalls.isNotEmpty() && toolRounds < 4) {
-            toolRounds++
-            val functionResponses = response.functionCalls.map { call ->
-                val target = connectedTools.firstOrNull { it.exposedName == call.name }
-                val result = if (target == null) {
-                    buildJsonObject { put("error", JsonPrimitive("Unknown or blocked MCP tool.")) }
-                } else if (NovaMcpRegistry.permission(target.exposedName) != NovaMcpRegistry.Permission.ALWAYS_ALLOW) {
-                    buildJsonObject {
-                        put("error", JsonPrimitive("Approval required. This tool was NOT executed. Ask the user to set '${target.displayTitle}' to Always in Connectors, or cancel the action."))
-                        put("permission", JsonPrimitive(NovaMcpRegistry.permission(target.exposedName).name))
-                    }
-                } else {
-                    val callArgs = kotlinx.serialization.json.JsonObject(call.args)
-                    onStatus("Running MCP tool: ${target.displayTitle}…")
-                    runCatching {
-                        val localExec = target.localExecutor
-                        when {
-                            localExec != null -> localExec.invoke(callArgs)
-                            target.client != null -> target.client.callTool(target.remoteName, callArgs)
-                            else -> error("Connector transport is unavailable for ${target.remoteName}.")
-                        }
-                    }.fold(
-                        onSuccess = { value ->
-                            buildJsonObject { put("result", value) }
-                        },
-                        onFailure = { error ->
-                            buildJsonObject { put("error", JsonPrimitive(error.message ?: "MCP tool failed.")) }
-                        },
-                    )
-                }
-                FunctionResponsePart(call.name, result, call.id)
+
+        suspend fun runSessionOn(
+            modelName: String,
+            level: ThinkingLevel,
+        ): Pair<String, Int> {
+            val model = buildModel(modelName, level, systemInstruction, tools)
+            val chat = model.startChat(history = history)
+            var nextMessage = content {
+                attachedImage?.let { image(it) }
+                text(prompt)
             }
-            response = chat.sendMessage(content(role = "user") {
-                functionResponses.forEach { part(it) }
-            })
+            var toolRounds = 0
+            val finalAccumulator = StringBuilder()
+
+            while (true) {
+                val roundText = StringBuilder()
+                val calls = mutableListOf<FunctionCallPart>()
+                chat.sendMessageStream(nextMessage).collect { chunk ->
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        roundText.append(delta)
+                        if (finalAccumulator.isEmpty()) {
+                            onChunk(roundText.toString())
+                        } else {
+                            onChunk("$finalAccumulator\n$roundText")
+                        }
+                    }
+                    if (chunk.functionCalls.isNotEmpty()) {
+                        calls += chunk.functionCalls
+                    }
+                }
+                if (roundText.isNotEmpty()) {
+                    if (finalAccumulator.isNotEmpty()) finalAccumulator.append('\n')
+                    finalAccumulator.append(roundText)
+                }
+                if (calls.isEmpty() || toolRounds >= 4) {
+                    break
+                }
+                toolRounds++
+                val functionResponses = calls.map { call ->
+                    val target = connectedTools.firstOrNull { it.exposedName == call.name }
+                    val result = if (target == null) {
+                        buildJsonObject { put("error", JsonPrimitive("Unknown or blocked MCP tool.")) }
+                    } else if (NovaMcpRegistry.permission(target.exposedName) != NovaMcpRegistry.Permission.ALWAYS_ALLOW) {
+                        buildJsonObject {
+                            put("error", JsonPrimitive("Approval required. This tool was NOT executed. Ask the user to set '${target.displayTitle}' to Always in Connectors, or cancel the action."))
+                            put("permission", JsonPrimitive(NovaMcpRegistry.permission(target.exposedName).name))
+                        }
+                    } else {
+                        val callArgs = JsonObject(call.args)
+                        onStatus("Running MCP tool: ${target.displayTitle}…")
+                        runCatching {
+                            val localExec = target.localExecutor
+                            when {
+                                localExec != null -> localExec.invoke(callArgs)
+                                target.client != null -> target.client.callTool(target.remoteName, callArgs)
+                                else -> error("Connector transport is unavailable for ${target.remoteName}.")
+                            }
+                        }.fold(
+                            onSuccess = { value -> buildJsonObject { put("result", value) } },
+                            onFailure = { error ->
+                                buildJsonObject { put("error", JsonPrimitive(error.message ?: "MCP tool failed.")) }
+                            },
+                        )
+                    }
+                    FunctionResponsePart(call.name, result, call.id)
+                }
+                nextMessage = content(role = "user") {
+                    functionResponses.forEach { part(it) }
+                }
+            }
+            return finalAccumulator.toString().trim() to toolRounds
         }
-        val finalText = response.text.orEmpty().trim()
+
+        val (finalText, toolRounds) = if (usePrimaryHydrogen) {
+            try {
+                withTimeout(PRIMARY_TIMEOUT_MS) {
+                    runSessionOn(primaryModelName, primaryLevel)
+                }
+            } catch (e: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; failing over to $FAST_MODEL_NAME", e)
+                onStatus("Switching to fast NOVA engine…")
+                withTimeout(FALLBACK_TIMEOUT_MS) {
+                    runSessionOn(FAST_MODEL_NAME, ThinkingLevel.MINIMAL)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!isTransientAiFailure(e)) throw e
+                Log.w(TAG, "Primary model hit transient error; failing over to $FAST_MODEL_NAME", e)
+                onStatus("Retrying on fast NOVA engine…")
+                withTimeout(FALLBACK_TIMEOUT_MS) {
+                    runSessionOn(FAST_MODEL_NAME, ThinkingLevel.MINIMAL)
+                }
+            }
+        } else {
+            withTimeout(FALLBACK_TIMEOUT_MS) {
+                runSessionOn(FAST_MODEL_NAME, ThinkingLevel.MINIMAL)
+            }
+        }
+
         onChunk(finalText)
         return finalText.also {
             check(it.isNotBlank()) {
