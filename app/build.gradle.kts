@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.novaai.vqxkzm"
     minSdk = 24
     targetSdk = 36
-    versionCode = 26
-    versionName = "1.3.1"
+    versionCode = 27
+    versionName = "1.3.2"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -107,7 +107,7 @@ dependencies {
   // implementation(libs.androidx.room.runtime)
   // implementation(libs.coil.compose)
   implementation(libs.converter.moshi)
-  implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.0")
+  implementation(libs.firebase.ai)
   implementation(libs.firebase.firestore)
   implementation(libs.firebase.auth)
   implementation(libs.androidx.credentials)
