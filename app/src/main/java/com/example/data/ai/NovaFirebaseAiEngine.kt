@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.collect
 class NovaFirebaseAiEngine {
     companion object {
         const val MODEL_NAME = "gemini-4-hydrogen"
+        const val FAST_MODEL_NAME = "gemini-3.5-flash-lite"
     }
 
     suspend fun generate(
@@ -71,7 +72,11 @@ class NovaFirebaseAiEngine {
         }
 
         val model = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
-            modelName = MODEL_NAME,
+            modelName = when (assistantMode.uppercase()) {
+                "ARCHITECT", "MCP_ORCHESTRATOR" -> FAST_MODEL_NAME
+                "STUDIO_BUILDER", "DEEP_REASONING" -> MODEL_NAME
+                else -> FAST_MODEL_NAME
+            },
             systemInstruction = content { text(systemInstruction) },
         )
         onStatus("Connecting to NOVA…")
