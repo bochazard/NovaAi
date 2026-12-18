@@ -431,12 +431,12 @@ class NovaEcosystemViewModel(
 
         viewModelScope.launch {
             _engineStreamState.value = EngineStreamState.Thinking
-            recordMessage(
-                projectId = project.id,
-                role = "USER",
-                mode = mode,
-                content = trimmed,
-            )
+            // Save without blocking the first model token on Firestore latency.
+            viewModelScope.launch {
+                runCatching {
+                    recordMessage(project.id, "USER", mode, trimmed)
+                }.onFailure { Log.w(TAG, "Could not persist user message.", it) }
+            }
 
             try {
                 val finalContent = firebaseAiEngine.generate(
@@ -462,14 +462,18 @@ class NovaEcosystemViewModel(
                     codeSnippet = extractedCode.second,
                     codeLanguage = extractedCode.first,
                 )
-                recordAudit(
-                    projectId = project.id,
-                    channel = AuditChannel.NOVA_ENGINE,
-                    action = "firebase_ai_inference",
-                    target = project.name,
-                    status = AuditStatus.SUCCESS,
-                    detail = "Generated using Firebase AI Logic (${NovaFirebaseAiEngine.MODEL_NAME}).",
-                )
+                viewModelScope.launch {
+                    runCatching {
+                        recordAudit(
+                            projectId = project.id,
+                            channel = AuditChannel.NOVA_ENGINE,
+                            action = "firebase_ai_inference",
+                            target = project.name,
+                            status = AuditStatus.SUCCESS,
+                            detail = "Generated using Firebase AI Logic (${NovaFirebaseAiEngine.MODEL_NAME}).",
+                        )
+                    }.onFailure { Log.w(TAG, "Could not persist inference audit.", it) }
+                }
                 _engineStreamState.value = EngineStreamState.Idle
             } catch (e: CancellationException) {
                 throw e
