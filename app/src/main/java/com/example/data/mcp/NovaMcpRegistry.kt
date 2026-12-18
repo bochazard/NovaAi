@@ -61,7 +61,7 @@ object NovaMcpRegistry {
         val info = connection.serverInfo
         servers[label] = Server(
             endpoint = label,
-            name = info?.get("name")?.toString()?.trim('"')?.ifBlank { null } ?: uri?.host ?: "MCP server",
+            name = info?.get("name")?.toString()?.trim('"')?.takeIf { it.isNotBlank() } ?: uri?.host ?: "MCP server",
             version = info?.get("version")?.toString()?.trim('"').orEmpty(),
             protocolVersion = connection.protocolVersion,
             sessionId = connection.sessionId,
