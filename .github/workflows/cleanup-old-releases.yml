@@ -1,0 +1,60 @@
+name: One-time release cleanup
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/cleanup-old-releases.yml
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Keep newest release and delete older releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          node <<'NODE'
+          const headers = {
+            Authorization: `Bearer ${process.env.GH_TOKEN}`,
+            Accept: "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28"
+          };
+          const base = `https://api.github.com/repos/${process.env.REPO}`;
+          async function request(url, options = {}) {
+            const response = await fetch(url, { ...options, headers: { ...headers, ...(options.headers || {}) } });
+            if (!response.ok) throw new Error(`${options.method || "GET"} ${url}: ${response.status} ${await response.text()}`);
+            return response.status === 204 ? null : response.json();
+          }
+          let releases = [];
+          for (let page = 1; ; page++) {
+            const batch = await request(`${base}/releases?per_page=100&page=${page}`);
+            releases.push(...batch);
+            if (batch.length < 100) break;
+          }
+          const published = releases.filter(r => !r.draft && r.published_at)
+            .sort((a, b) => new Date(b.published_at) - new Date(a.published_at));
+          if (!published.length) throw new Error("No published release found; refusing cleanup.");
+          const keep = published[0];
+          console.log(`Keeping ${keep.tag_name} (release ${keep.id})`);
+          for (const release of releases) {
+            if (release.id === keep.id) continue;
+            console.log(`Deleting ${release.tag_name} (release ${release.id})`);
+            await request(`${base}/releases/${release.id}`, { method: "DELETE" });
+          }
+          console.log(`Cleanup complete. Kept only published release ${keep.tag_name}.`);
+          NODE
+      - name: Remove this one-time cleanup workflow
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          FILE=".github/workflows/cleanup-old-releases.yml"
+          SHA=$(gh api "repos/$REPO/contents/$FILE" --jq .sha)
+          gh api --method DELETE "repos/$REPO/contents/$FILE" \
+            -f message="Remove one-time release cleanup workflow" \
+            -f sha="$SHA"
