@@ -79,6 +79,9 @@ class NovaFirebaseAiEngine {
                 append("\n\nRelevant workspace context:\n")
                 append(projectContext.take(3000))
             }
+            append("\n\n")
+            append(NovaMcpRegistry.assistantContext())
+            append("\nTreat the MCP status above as authoritative live application state. When the user asks whether Rustudio, Roblox Studio, GitHub, or another MCP service is connected, answer from the listed connected server names and tool inventory. Do not confuse the NOVA CONNECT Roblox plugin bridge with an MCP server. If a server is connected but its tools require approval, say it is connected and explain the permission state; never say it is disconnected.")
         }
 
         val connectedTools = NovaMcpRegistry.snapshot().take(128)
@@ -121,7 +124,7 @@ class NovaFirebaseAiEngine {
                         target.client.callTool(target.remoteName, kotlinx.serialization.json.JsonObject(call.args))
                     }.fold(
                         onSuccess = { value ->
-                            buildJsonObject { put("result", JsonPrimitive(value.toString())) }
+                            buildJsonObject { put("result", value) }
                         },
                         onFailure = { error ->
                             buildJsonObject { put("error", JsonPrimitive(error.message ?: "MCP tool failed.")) }
