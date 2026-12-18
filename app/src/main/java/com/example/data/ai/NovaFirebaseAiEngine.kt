@@ -84,7 +84,7 @@ class NovaFirebaseAiEngine {
             append("\nTreat the MCP status above as authoritative live application state. When the user asks whether Rustudio, Roblox Studio, GitHub, or another MCP service is connected, answer from the listed connected server names and tool inventory. Do not confuse the NOVA CONNECT Roblox plugin bridge with an MCP server. If a server is connected but its tools require approval, say it is connected and explain the permission state; never say it is disconnected.")
         }
 
-        val connectedTools = NovaMcpRegistry.snapshot().take(128)
+        val connectedTools = NovaMcpRegistry.availableTools().take(128)
         val tools = connectedTools.map { registered ->
             val root = registered.inputSchema
             val properties = root["properties"]?.jsonObject.orEmpty()
@@ -118,7 +118,12 @@ class NovaFirebaseAiEngine {
             val functionResponses = response.functionCalls.map { call ->
                 val target = connectedTools.firstOrNull { it.exposedName == call.name }
                 val result = if (target == null) {
-                    buildJsonObject { put("error", JsonPrimitive("Unknown or unavailable MCP tool.")) }
+                    buildJsonObject { put("error", JsonPrimitive("Unknown or blocked MCP tool.")) }
+                } else if (NovaMcpRegistry.permission(target.exposedName) != NovaMcpRegistry.Permission.ALWAYS_ALLOW) {
+                    buildJsonObject {
+                        put("error", JsonPrimitive("Approval required. This tool was NOT executed. Ask the user to set this tool to Always allow in NOVA Connectors, or cancel the action."))
+                        put("permission", JsonPrimitive(NovaMcpRegistry.permission(target.exposedName).name))
+                    }
                 } else {
                     runCatching {
                         target.client.callTool(target.remoteName, kotlinx.serialization.json.JsonObject(call.args))
