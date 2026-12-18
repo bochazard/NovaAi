@@ -59,18 +59,29 @@ import com.example.data.model.ProjectPlatform
 import com.example.data.remote.NovaSecurityGuard
 import com.example.security.AppCheckDiagnostics
 import com.example.ui.UiState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.History
 import com.example.ui.components.DestructiveConfirmationDialog
+import com.example.ui.components.NovaEmptyStateCard
+import com.example.ui.components.NovaErrorBanner
+import com.example.ui.components.NovaSectionHeader
 import com.example.ui.components.NovaStatusBadge
 import com.example.ui.theme.NovaAbyss
 import com.example.ui.theme.NovaAmber
 import com.example.ui.theme.NovaCyanAccent
 import com.example.ui.theme.NovaEmerald
 import com.example.ui.theme.NovaObsidian
+import com.example.ui.theme.NovaOnViolet
 import com.example.ui.theme.NovaOutline
+import com.example.ui.theme.NovaOutlineSubtle
 import com.example.ui.theme.NovaRoseError
 import com.example.ui.theme.NovaSurface
 import com.example.ui.theme.NovaSurfaceElevated
 import com.example.ui.theme.NovaVioletBright
+import com.example.ui.theme.NovaVioletDeep
+import com.example.ui.theme.NovaVioletPrimary
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -174,18 +185,40 @@ fun WorkspaceScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Authenticated Operator", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                text = userEmail.ifBlank { "Google Account" },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = NovaCyanAccent,
-                            )
-                            Text(
-                                text = "UID: ${userId.take(12)}...",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            val initial = userEmail.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "N"
+                            Surface(
+                                color = NovaVioletDeep,
+                                shape = CircleShape,
+                                border = BorderStroke(1.5.dp, NovaVioletBright.copy(alpha = 0.5f)),
+                                modifier = Modifier.size(44.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = initial,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = NovaVioletBright,
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Authenticated Operator", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = userEmail.ifBlank { "Google Account" },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = NovaCyanAccent,
+                                )
+                                Text(
+                                    text = "UID: ${userId.take(12)}...",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                         OutlinedButton(
                             onClick = onSignOut,
@@ -407,24 +440,26 @@ fun WorkspaceScreen(
 
         // Security & Execution Audit Trail
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Security, contentDescription = null, tint = NovaVioletBright)
-                Spacer(Modifier.width(8.dp))
-                Text("Execution & Security Audit Log", style = MaterialTheme.typography.titleLarge)
-            }
+            NovaSectionHeader(
+                title = "Audit Trail",
+                subtitle = "Verified execution & security events",
+                icon = Icons.Rounded.Security,
+                accent = NovaVioletBright,
+            )
         }
 
         when (auditLogsState) {
-            is UiState.Loading -> item { CircularProgressIndicator() }
-            is UiState.Error -> item { Text(auditLogsState.message, color = NovaRoseError) }
+            is UiState.Loading -> item { CircularProgressIndicator(color = NovaVioletBright) }
+            is UiState.Error -> item { NovaErrorBanner(message = auditLogsState.message) }
             is UiState.Success -> {
                 val logs = auditLogsState.data
                 if (logs.isEmpty()) {
                     item {
-                        Text(
-                            text = "No audit events recorded yet for this workspace.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        NovaEmptyStateCard(
+                            icon = Icons.Rounded.History,
+                            title = "No audit events yet",
+                            subtitle = "Studio operations, MCP connections, and workspace changes will appear here.",
+                            accent = NovaCyanAccent,
                         )
                     }
                 } else {
@@ -529,7 +564,7 @@ private fun CreateWorkspaceDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onCreate(name, platform, desc, context) },
+                onClick = { onCreate(name.trim(), platform, desc.trim(), context.trim()) },
                 enabled = name.isNotBlank(),
                 modifier = Modifier.testTag("dialog_create_workspace_confirm"),
             ) {

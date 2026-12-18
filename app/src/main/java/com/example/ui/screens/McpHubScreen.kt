@@ -92,22 +92,29 @@ import com.example.data.model.NovaProject
 import com.example.data.remote.RobloxAccountLink
 import com.example.ui.BackendState
 import com.example.ui.UiState
+import com.example.ui.components.NovaErrorBanner
 import com.example.ui.components.NovaRichMarkdownContent
+import com.example.ui.components.NovaSectionHeader
 import com.example.ui.components.NovaStatusBadge
 import com.example.ui.theme.NovaAbyss
 import com.example.ui.theme.NovaAmber
 import com.example.ui.theme.NovaCyanAccent
 import com.example.ui.theme.NovaEmerald
 import com.example.ui.theme.NovaObsidian
+import com.example.ui.theme.NovaOnViolet
 import com.example.ui.theme.NovaOutline
+import com.example.ui.theme.NovaOutlineSubtle
 import com.example.ui.theme.NovaRoseError
 import com.example.ui.theme.NovaSurface
 import com.example.ui.theme.NovaSurfaceElevated
 import com.example.ui.theme.NovaVioletBright
+import com.example.ui.theme.NovaVioletDeep
+import com.example.ui.theme.NovaVioletPrimary
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-private val ConnectorBadgeBlue = Color(0xFF1D4ED8)
-private val PermissionAccentBlue = Color(0xFF4DA6FF)
+private val ConnectorBadgeAccent = NovaVioletPrimary
+private val PermissionAccent = NovaVioletBright
 private val WarningBannerBg = Color(0xFF2D1905)
 private val WarningBannerTint = Color(0xFFE08B2B)
 
@@ -145,11 +152,13 @@ fun McpHubScreen(
     LaunchedEffect(Unit) {
         NovaMcpRegistry.savedEndpoints(context).forEach { endpoint ->
             if (NovaMcpRegistry.serverFor(endpoint) == null) {
-                runCatching {
+                try {
                     val client = NovaMcpClient(endpoint)
                     val connection = client.connect()
                     NovaMcpRegistry.register(endpoint, client, connection)
-                }.onFailure {
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
                     mcpError = "A saved MCP connector needs reconnecting. Open it and sign in again if requested."
                 }
             }
@@ -166,6 +175,7 @@ fun McpHubScreen(
             Uri.fromParts("package", context.packageName, null),
         )
         runCatching { context.startActivity(intent) }
+            .onFailure { mcpError = "Unable to open system settings on this device." }
     }
 
     fun connectOrReconnectExternal(endpointRaw: String, closeSheetOnSuccess: Boolean) {
@@ -174,6 +184,11 @@ fun McpHubScreen(
             mcpError = null
             try {
                 val endpoint = endpointRaw.trim()
+                val parsedEndpoint = runCatching { Uri.parse(endpoint) }.getOrNull()
+                if (parsedEndpoint == null || parsedEndpoint.scheme !in setOf("https", "http") || parsedEndpoint.host.isNullOrBlank()) {
+                    mcpError = "Please enter a valid http:// or https:// MCP server URL."
+                    return@launch
+                }
                 val client = NovaMcpRegistry.clientFor(endpoint) ?: NovaMcpClient(endpoint)
                 try {
                     val connection = client.connect()
@@ -184,6 +199,8 @@ fun McpHubScreen(
                         showAddConnectorSheet = false
                         selectedEndpoint = endpoint
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (first: Throwable) {
                     val message = first.message.orEmpty()
                     if (message.contains("authentication", true) ||
@@ -192,12 +209,22 @@ fun McpHubScreen(
                     ) {
                         NovaMcpRegistry.persistEndpoint(endpoint, true, context)
                         val authUrl = client.beginOAuth()
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)))
-                        mcpError = "Sign in to the connector in your browser. NOVA will connect when the authorization callback returns."
+                        val authUri = runCatching { Uri.parse(authUrl) }.getOrNull()
+                        if (authUri != null && authUri.scheme.equals("https", ignoreCase = true)) {
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, authUri)) }
+                                .onFailure { mcpError = "No browser app found to complete connector sign-in." }
+                                .onSuccess {
+                                    mcpError = "Sign in to the connector in your browser. NOVA will connect when the authorization callback returns."
+                                }
+                        } else {
+                            mcpError = "Connector returned an unsafe or invalid OAuth URL."
+                        }
                     } else {
                         throw first
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (error: Throwable) {
                 mcpError = error.message ?: "Could not connect to MCP server."
             } finally {
@@ -236,8 +263,9 @@ fun McpHubScreen(
                 }
             },
             onCopyUrl = {
-                clipboard.setText(AnnotatedString(selectedServer.endpoint))
-                copiedBanner = "Copied connector URL."
+                runCatching { clipboard.setText(AnnotatedString(selectedServer.endpoint)) }
+                    .onSuccess { copiedBanner = "Copied connector URL." }
+                    .onFailure { copiedBanner = "Could not copy connector URL." }
             },
             onOpenSetAll = { showSetAllSheet = true },
             onToolClick = { tool -> inspectingTool = tool },
@@ -335,8 +363,8 @@ fun McpHubScreen(
                                 NovaMcpRegistry.setConnectorDiscoveryEnabled(enabled, context)
                             },
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = Color(0xFF2563EB),
+                                checkedThumbColor = NovaOnViolet,
+                                checkedTrackColor = NovaVioletPrimary,
                             ),
                             modifier = Modifier.testTag("connector_discovery_switch"),
                         )
@@ -376,17 +404,10 @@ fun McpHubScreen(
             // MCP Connectors Section (Built-in NOVA + Connected Custom Servers)
             if (mcpError != null) {
                 item {
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = RoundedCornerShape(16.dp),
-                    ) {
-                        Text(
-                            text = mcpError.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(14.dp),
-                        )
-                    }
+                    NovaErrorBanner(
+                        message = mcpError.orEmpty(),
+                        onDismiss = { mcpError = null },
+                    )
                 }
             }
 
@@ -449,7 +470,7 @@ fun McpHubScreen(
                             )
                         }
                         Surface(
-                            color = ConnectorBadgeBlue,
+                            color = ConnectorBadgeAccent,
                             shape = CircleShape,
                             modifier = Modifier.size(30.dp),
                         ) {
@@ -458,7 +479,7 @@ fun McpHubScreen(
                                     text = count.toString(),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White,
+                                    color = NovaOnViolet,
                                 )
                             }
                         }
@@ -1202,7 +1223,7 @@ private fun ConnectorDetailView(
         items(tools, key = { it.exposedName }) { tool ->
             val permission = NovaMcpRegistry.permission(tool.exposedName)
             val (permLabel, permColor) = when (permission) {
-                NovaMcpRegistry.Permission.ALWAYS_ALLOW -> "Always" to PermissionAccentBlue
+                NovaMcpRegistry.Permission.ALWAYS_ALLOW -> "Always" to PermissionAccent
                 NovaMcpRegistry.Permission.NEEDS_APPROVAL -> "Ask" to NovaAmber
                 NovaMcpRegistry.Permission.BLOCKED -> "Block" to NovaRoseError
             }
@@ -1309,7 +1330,7 @@ private fun PermissionChoiceRow(
         onClick = onClick,
         color = if (selected) NovaSurfaceElevated else NovaObsidian.copy(alpha = 0.45f),
         shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, if (selected) PermissionAccentBlue else NovaOutline.copy(alpha = 0.4f)),
+        border = BorderStroke(1.dp, if (selected) PermissionAccent else NovaOutline.copy(alpha = 0.4f)),
         modifier = Modifier
             .fillMaxWidth()
             .minimumInteractiveComponentSize(),
@@ -1332,7 +1353,7 @@ private fun PermissionChoiceRow(
                 Icon(
                     imageVector = Icons.Rounded.CheckCircle,
                     contentDescription = "Selected",
-                    tint = PermissionAccentBlue,
+                    tint = PermissionAccent,
                     modifier = Modifier.size(20.dp),
                 )
             }

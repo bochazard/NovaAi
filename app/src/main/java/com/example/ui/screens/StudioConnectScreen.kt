@@ -82,17 +82,23 @@ import com.example.ui.BackendState
 import com.example.ui.UiState
 import com.example.ui.components.DestructiveConfirmationDialog
 import com.example.ui.components.NovaCodeViewer
+import com.example.ui.components.NovaErrorBanner
+import com.example.ui.components.NovaSectionHeader
 import com.example.ui.components.NovaStatusBadge
 import com.example.ui.theme.NovaAbyss
 import com.example.ui.theme.NovaAmber
 import com.example.ui.theme.NovaCyanAccent
 import com.example.ui.theme.NovaEmerald
 import com.example.ui.theme.NovaObsidian
+import com.example.ui.theme.NovaOnViolet
 import com.example.ui.theme.NovaOutline
+import com.example.ui.theme.NovaOutlineSubtle
 import com.example.ui.theme.NovaRoseError
 import com.example.ui.theme.NovaSurface
 import com.example.ui.theme.NovaSurfaceElevated
 import com.example.ui.theme.NovaVioletBright
+import com.example.ui.theme.NovaVioletDeep
+import com.example.ui.theme.NovaVioletPrimary
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -190,12 +196,28 @@ fun StudioConnectScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        // Unified Studio Command Header
+        item {
+            NovaSectionHeader(
+                title = "Roblox Studio Bridge",
+                subtitle = "OAuth 2.0 PKCE • Live plugin queue & Luau dispatch",
+                icon = Icons.Rounded.Hub,
+                accent = NovaVioletBright,
+                trailing = {
+                    NovaStatusBadge(
+                        label = if (backendState.status?.connected == true) "Live" else "Standby",
+                        dotColor = if (backendState.status?.connected == true) NovaEmerald else NovaAmber,
+                    )
+                },
+            )
+        }
+
         // 1. Official Roblox OAuth 2.0 PKCE + Studio Bridge
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = NovaSurface),
                 border = BorderStroke(1.dp, if (robloxLink.isConnected) NovaEmerald.copy(alpha = 0.55f) else NovaOutline),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(22.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("roblox_bridge_card"),
@@ -216,14 +238,14 @@ fun StudioConnectScreen(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = if (robloxLink.isConnected) NovaEmerald else NovaVioletBright,
+                                color = if (robloxLink.isConnected) NovaEmerald else NovaVioletPrimary,
                                 modifier = Modifier.size(38.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = if (robloxLink.isConnected) Icons.Rounded.VerifiedUser else Icons.Rounded.Link,
                                         contentDescription = null,
-                                        tint = Color.White,
+                                        tint = if (robloxLink.isConnected) NovaObsidian else NovaOnViolet,
                                         modifier = Modifier.size(19.dp),
                                     )
                                 }
@@ -308,8 +330,8 @@ fun StudioConnectScreen(
                             }
                             IconButton(
                                 onClick = {
-                                    clipboard.setText(AnnotatedString(selectedRedirectUri))
-                                    copiedRedirectUri = true
+                                    runCatching { clipboard.setText(AnnotatedString(selectedRedirectUri)) }
+                                        .onSuccess { copiedRedirectUri = true }
                                 },
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
@@ -558,17 +580,7 @@ fun StudioConnectScreen(
                     }
 
                     if (backendState.error != null) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            shape = MaterialTheme.shapes.small,
-                        ) {
-                            Text(
-                                text = backendState.error,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(10.dp),
-                            )
-                        }
+                        NovaErrorBanner(message = backendState.error)
                     }
 
                     Row(
@@ -655,18 +667,7 @@ fun StudioConnectScreen(
                             }
                         }
                         is UiState.Error -> {
-                            Surface(
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                shape = MaterialTheme.shapes.small,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(
-                                    text = studioAnalysisState.message,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                    modifier = Modifier.padding(12.dp),
-                                )
-                            }
+                            NovaErrorBanner(message = studioAnalysisState.message)
                         }
                         else -> Unit
                     }

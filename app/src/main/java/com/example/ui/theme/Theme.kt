@@ -8,7 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 
 private val NovaDarkColorScheme = darkColorScheme(
-    primary = NovaVioletBright,
+    primary = NovaVioletPrimary,
     onPrimary = NovaOnViolet,
     primaryContainer = NovaVioletDeep,
     onPrimaryContainer = NovaTextPrimary,
@@ -39,9 +39,9 @@ private val NovaDarkColorScheme = darkColorScheme(
 
 val NovaShapes = Shapes(
     extraSmall = RoundedCornerShape(10.dp),
-    small = RoundedCornerShape(16.dp),
-    medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(24.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(22.dp),
     extraLarge = RoundedCornerShape(28.dp),
 )
 
