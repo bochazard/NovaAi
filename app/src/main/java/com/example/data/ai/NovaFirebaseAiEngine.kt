@@ -85,7 +85,7 @@ class NovaFirebaseAiEngine {
         val tools = connectedTools.map { registered ->
             val root = registered.inputSchema
             val properties = root["properties"]?.jsonObject.orEmpty()
-            val required = root["required"]?.jsonArray?.mapNotNull { it.contentOrNull }.orEmpty()
+            val required = root["required"]?.jsonArray?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
             FunctionDeclaration(
                 name = registered.exposedName,
                 description = registered.description.take(800),
@@ -146,10 +146,10 @@ class NovaFirebaseAiEngine {
 
     private fun schemaToFirebase(element: kotlinx.serialization.json.JsonElement): Schema {
         val schema = element as? kotlinx.serialization.json.JsonObject ?: return Schema.string()
-        val description = schema["description"]?.contentOrNull
-        return when (schema["type"]?.contentOrNull?.lowercase()) {
+        val description = (schema["description"] as? JsonPrimitive)?.contentOrNull
+        return when ((schema["type"] as? JsonPrimitive)?.contentOrNull?.lowercase()) {
             "string" -> {
-                val values = schema["enum"]?.jsonArray?.mapNotNull { it.contentOrNull }.orEmpty()
+                val values = schema["enum"]?.jsonArray?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
                 if (values.isNotEmpty()) Schema.enumeration(values, description) else Schema.string(description)
             }
             "integer" -> Schema.integer(description)
@@ -161,7 +161,7 @@ class NovaFirebaseAiEngine {
             )
             "object" -> {
                 val properties = schema["properties"]?.jsonObject.orEmpty()
-                val required = schema["required"]?.jsonArray?.mapNotNull { it.contentOrNull }.orEmpty()
+                val required = schema["required"]?.jsonArray?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
                 Schema.obj(
                     properties = properties.mapValues { (_, child) -> schemaToFirebase(child) },
                     optionalProperties = properties.keys.filterNot { it in required },
