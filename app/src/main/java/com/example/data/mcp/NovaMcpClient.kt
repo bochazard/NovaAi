@@ -118,7 +118,7 @@ class NovaMcpClient(
             put("params", params)
         }
         val request = requestBuilder(payload).build()
-        client.newCall(request).execute().use { response ->
+        return client.newCall(request).execute().use { response ->
             sessionId = response.header("Mcp-Session-Id") ?: sessionId
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
