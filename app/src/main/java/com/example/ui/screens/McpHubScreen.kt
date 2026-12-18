@@ -48,6 +48,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import android.content.Intent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -87,6 +89,7 @@ fun McpHubScreen(
     var endpointInput by remember(activeProject?.id, savedUrl) {
         mutableStateOf(savedUrl)
     }
+    val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     var universalEndpoint by remember { mutableStateOf("") }
@@ -134,15 +137,26 @@ fun McpHubScreen(
                                 mcpConnecting = true
                                 mcpError = null
                                 mcpConnection = null
-                                runCatching {
+                                try {
                                     val client = NovaMcpClient(universalEndpoint.trim())
-                                    val connection = client.connect()
-                                    NovaMcpRegistry.register(universalEndpoint.trim(), client, connection)
-                                    connection
+                                    try {
+                                        val connection = client.connect()
+                                        NovaMcpRegistry.register(universalEndpoint.trim(), client, connection)
+                                        mcpConnection = connection
+                                    } catch (first: Throwable) {
+                                        if (first.message.orEmpty().contains("authentication", ignoreCase = true) ||
+                                            first.message.orEmpty().contains("HTTP 401") ||
+                                            first.message.orEmpty().contains("HTTP 403")) {
+                                            val authorizationUrl = client.beginOAuth()
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(authorizationUrl)))
+                                            mcpError = "Complete sign-in in your browser. Return to NOVA when authorized, then tap Reconnect."
+                                        } else throw first
+                                    }
+                                } catch (error: Throwable) {
+                                    mcpError = error.message ?: "Could not connect to MCP server."
+                                } finally {
+                                    mcpConnecting = false
                                 }
-                                    .onSuccess { mcpConnection = it }
-                                    .onFailure { mcpError = it.message ?: "Could not connect to MCP server." }
-                                mcpConnecting = false
                             }
                         },
                         enabled = universalEndpoint.startsWith("http") && !mcpConnecting,
@@ -151,15 +165,56 @@ fun McpHubScreen(
                         if (mcpConnecting) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         else Text("Connect & Discover Tools")
                     }
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                mcpConnecting = true
+                                mcpError = null
+                                try {
+                                    val client = NovaMcpClient(universalEndpoint.trim())
+                                    val connection = client.connect()
+                                    NovaMcpRegistry.register(universalEndpoint.trim(), client, connection)
+                                    mcpConnection = connection
+                                } catch (error: Throwable) {
+                                    mcpError = error.message ?: "Reconnect failed."
+                                } finally { mcpConnecting = false }
+                            }
+                        },
+                        enabled = universalEndpoint.startsWith("http") && !mcpConnecting,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Reconnect") }
                     mcpError?.let {
                         Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
                     mcpConnection?.let { connection ->
                         Text("Connected • ${connection.tools.size} tools discovered", color = NovaEmerald, fontWeight = FontWeight.SemiBold)
+                        Text("Tool permissions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(onClick = {
+                                NovaMcpRegistry.allTools().filter { it.serverLabel == universalEndpoint.trim() }.forEach {
+                                    NovaMcpRegistry.setPermission(it.exposedName, NovaMcpRegistry.Permission.ALWAYS_ALLOW)
+                                }
+                            }) { Text("Always allow all") }
+                            OutlinedButton(onClick = {
+                                NovaMcpRegistry.allTools().filter { it.serverLabel == universalEndpoint.trim() }.forEach {
+                                    NovaMcpRegistry.setPermission(it.exposedName, NovaMcpRegistry.Permission.NEEDS_APPROVAL)
+                                }
+                            }) { Text("Ask each time") }
+                        }
                         connection.tools.forEach { tool ->
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            val exposed = NovaMcpRegistry.allTools().firstOrNull {
+                                it.serverLabel == universalEndpoint.trim() && it.remoteName == tool.name
+                            }?.exposedName
+                            val permission = exposed?.let(NovaMcpRegistry::permission) ?: NovaMcpRegistry.Permission.NEEDS_APPROVAL
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                                 Text(tool.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                                 if (tool.description.isNotBlank()) Text(tool.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Permission: " + permission.name.replace('_', ' '), color = NovaVioletBright, style = MaterialTheme.typography.labelSmall)
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    OutlinedButton(onClick = { exposed?.let { NovaMcpRegistry.setPermission(it, NovaMcpRegistry.Permission.ALWAYS_ALLOW) } }) { Text("Always") }
+                                    OutlinedButton(onClick = { exposed?.let { NovaMcpRegistry.setPermission(it, NovaMcpRegistry.Permission.NEEDS_APPROVAL) } }) { Text("Ask") }
+                                    OutlinedButton(onClick = { exposed?.let { NovaMcpRegistry.setPermission(it, NovaMcpRegistry.Permission.BLOCKED) } }) { Text("Block") }
+                                }
                             }
                         }
                     }
