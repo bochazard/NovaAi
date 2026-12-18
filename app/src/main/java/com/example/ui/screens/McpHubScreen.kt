@@ -40,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,6 +92,12 @@ fun McpHubScreen(
         mutableStateOf(savedUrl)
     }
     val context = LocalContext.current
+    val savedConnectors = remember(context) { context.getSharedPreferences("nova_mcp_connectors", 0) }
+    fun persistConnector(endpoint: String, enabled: Boolean) {
+        val endpoints = savedConnectors.getStringSet("endpoints", emptySet()).orEmpty().toMutableSet()
+        if (enabled) endpoints.add(endpoint) else endpoints.remove(endpoint)
+        savedConnectors.edit().putStringSet("endpoints", endpoints).apply()
+    }
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     var universalEndpoint by remember { mutableStateOf("https://web.rustudio.org/__mcp/02da3b8deb1ae6da") }
@@ -101,6 +108,15 @@ fun McpHubScreen(
     var permissionRevision by remember { mutableStateOf(0) }
     val registryRevision by NovaMcpRegistry.revision.collectAsStateWithLifecycle()
     val mcpServers = remember(registryRevision, permissionRevision) { NovaMcpRegistry.allServers() }
+    LaunchedEffect(Unit) {
+        savedConnectors.getStringSet("endpoints", emptySet()).orEmpty().toList().forEach { endpoint ->
+            runCatching {
+                val client = NovaMcpClient(endpoint)
+                val connection = client.connect()
+                NovaMcpRegistry.register(endpoint, client, connection)
+            }.onFailure { mcpError = "A saved MCP connector needs reconnecting. Open it and sign in again if requested." }
+        }
+    }
     val isConnectingOrAnalyzing = backendState.isRefreshing || studioAnalysisState is UiState.Loading
     val manifestReachable = backendState.manifest?.reachable == true
 
@@ -174,12 +190,14 @@ fun McpHubScreen(
                                             try {
                                                 val connection = client.connect()
                                                 NovaMcpRegistry.register(endpoint, client, connection)
+                                                persistConnector(endpoint, true)
                                                 permissionRevision++
                                                 mcpConnection = connection
                                                 showAddConnector = false
                                             } catch (first: Throwable) {
                                                 val message = first.message.orEmpty()
                                                 if (message.contains("authentication", true) || message.contains("HTTP 401") || message.contains("HTTP 403")) {
+                                                    persistConnector(endpoint, true)
                                                     val authUrl = client.beginOAuth()
                                                     context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(authUrl)))
                                                     mcpError = "Sign in to the connector in your browser. NOVA will connect when the authorization callback returns."
@@ -238,7 +256,7 @@ fun McpHubScreen(
                                         mcpConnecting = true
                                         mcpError = null
                                         try {
-                                            val client = NovaMcpClient(server.endpoint)
+                                            val client = NovaMcpRegistry.clientFor(server.endpoint) ?: NovaMcpClient(server.endpoint)
                                             val connection = client.connect()
                                             NovaMcpRegistry.register(server.endpoint, client, connection)
                                             mcpConnection = connection
@@ -254,6 +272,7 @@ fun McpHubScreen(
                                 }
                                 OutlinedButton(onClick = {
                                     NovaMcpRegistry.disconnect(server.endpoint)
+                                    persistConnector(server.endpoint, false)
                                     permissionRevision++
                                 }) { Text("Disconnect") }
                             }
