@@ -34,6 +34,7 @@ object NovaMcpRegistry {
     private val tools = ConcurrentHashMap<String, RegisteredTool>()
     private val permissions = ConcurrentHashMap<String, Permission>()
     private val servers = ConcurrentHashMap<String, Server>()
+    private val clients = ConcurrentHashMap<String, NovaMcpClient>()
     private val _revision = MutableStateFlow(0L)
     val revision: StateFlow<Long> = _revision.asStateFlow()
     private fun changed() { _revision.value = _revision.value + 1L }
@@ -58,6 +59,7 @@ object NovaMcpRegistry {
             )
             permissions.putIfAbsent(exposed, Permission.NEEDS_APPROVAL)
         }
+        clients[label] = client
         val info = connection.serverInfo
         servers[label] = Server(
             endpoint = label,
@@ -75,6 +77,7 @@ object NovaMcpRegistry {
             tools.remove(it); permissions.remove(it)
         }
         servers.remove(endpoint)
+        clients.remove(endpoint)
         changed()
     }
 
@@ -89,6 +92,7 @@ object NovaMcpRegistry {
     fun permission(exposedName: String): Permission =
         permissions[exposedName] ?: Permission.NEEDS_APPROVAL
 
+    fun clientFor(endpoint: String): NovaMcpClient? = clients[endpoint]
     fun allTools(): List<RegisteredTool> = tools.values.sortedBy { it.exposedName }
     fun allServers(): List<Server> = servers.values.sortedBy { it.name }
 
