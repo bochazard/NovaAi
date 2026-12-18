@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -98,7 +99,8 @@ fun McpHubScreen(
     var mcpConnecting by remember { mutableStateOf(false) }
     var mcpError by remember { mutableStateOf<String?>(null) }
     var permissionRevision by remember { mutableStateOf(0) }
-    val mcpServers = remember(permissionRevision) { NovaMcpRegistry.allServers() }
+    val registryRevision by NovaMcpRegistry.revision.collectAsStateWithLifecycle()
+    val mcpServers = remember(registryRevision, permissionRevision) { NovaMcpRegistry.allServers() }
     val isConnectingOrAnalyzing = backendState.isRefreshing || studioAnalysisState is UiState.Loading
     val manifestReachable = backendState.manifest?.reachable == true
 
