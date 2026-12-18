@@ -23,7 +23,7 @@ import java.util.Base64
 import java.util.concurrent.TimeUnit
 
 /** MCP OAuth authorization-code flow with PKCE for Android public clients. */
-internal object NovaMcpOAuth {
+object NovaMcpOAuth {
     private const val REDIRECT_URI = "com.aistudio.novaai.vqxkzm://oauth/mcp"
     private val json = Json { ignoreUnknownKeys = true }
     private val http = OkHttpClient.Builder()
