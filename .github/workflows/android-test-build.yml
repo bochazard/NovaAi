@@ -152,6 +152,6 @@ jobs:
             gh release create "$TAG" NOVA-AI-test.apk \
               --title "NOVA AI Test Build #${GITHUB_RUN_NUMBER}" \
               --prerelease \
-              --notes "Experimental NOVA-owned model and inference-engine test build. This is not the stable Cloud AI release."
+              --notes "NOVA AI cloud-powered test build. Uses the same Firebase AI Logic cloud engine as the stable release; requires a valid Firebase project configuration and network access."
           fi
           echo "Published test APK to prerelease: $TAG" >> "$GITHUB_STEP_SUMMARY"
