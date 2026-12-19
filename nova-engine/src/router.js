@@ -19,14 +19,14 @@ export const MODEL_ROUTING_TABLE = Object.freeze({
     mode: "STUDIO_BUILDER",
     label: "Roblox Studio",
     modelId: "gemini-helium",
-    thinkingLevel: "LOW",
+    thinkingLevel: "MINIMAL",
     priorityFocus: "Strong coding",
   },
   DEEP_REASONING: {
     mode: "DEEP_REASONING",
     label: "Deep Reasoning",
     modelId: "gemini-helium",
-    thinkingLevel: "LOW",
+    thinkingLevel: "MINIMAL",
     priorityFocus: "Complex reasoning",
   },
 });
