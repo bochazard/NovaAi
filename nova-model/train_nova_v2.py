@@ -233,7 +233,7 @@ def main():
                     break
                 x, y = x.to(device), y.to(device)
                 with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=use_amp):
-                    _, loss = model(x, y)
+                    _, loss = model(x, y, return_logits=False)
                 if loss is not None and torch.isfinite(loss):
                     losses.append(loss.item())
         model.train()
