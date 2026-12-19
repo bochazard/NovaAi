@@ -46,6 +46,7 @@ class NovaFirebaseAiEngine(
         const val FAST_MODEL_NAME = "gemini-3.5-flash-lite"
         private const val PRIMARY_TIMEOUT_MS = 25_000L
         private const val FALLBACK_TIMEOUT_MS = 35_000L
+        private const val MAX_MCP_TOOL_ROUNDS = 12
 
         fun modelForMode(assistantMode: String): String = MODEL_NAME
 
@@ -220,7 +221,14 @@ class NovaFirebaseAiEngine(
                     if (finalAccumulator.isNotEmpty()) finalAccumulator.append('\n')
                     finalAccumulator.append(roundText)
                 }
-                if (calls.isEmpty() || toolRounds >= 4) {
+                if (calls.isEmpty()) {
+                    break
+                }
+                if (toolRounds >= MAX_MCP_TOOL_ROUNDS) {
+                    val limitNotice = "I completed $toolRounds MCP tool rounds. The remaining work was not executed. Ask me to continue and I will resume from the latest confirmed results."
+                    if (finalAccumulator.isNotEmpty()) finalAccumulator.append('\n')
+                    finalAccumulator.append(limitNotice)
+                    onStatus("MCP batch limit reached; returning progress safely…")
                     break
                 }
                 toolRounds++
@@ -284,7 +292,7 @@ class NovaFirebaseAiEngine(
         onChunk(finalText)
         return finalText.also {
             check(it.isNotBlank()) {
-                if (toolRounds >= 4) "NOVA reached the MCP tool-call limit. Ask it to continue."
+                if (toolRounds >= MAX_MCP_TOOL_ROUNDS) "NOVA completed the current MCP batch. Ask it to continue with the remaining work."
                 else "Firebase AI returned an empty response. Check Firebase AI Logic and App Check setup."
             }
         }
