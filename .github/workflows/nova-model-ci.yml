@@ -43,6 +43,8 @@ jobs:
         run: pip install -r nova-model/requirements.txt
       - name: Check mobile footprint estimator
         run: python nova-model/profile_mobile.py --vocab 256 --context 32 --width 32 --layers 2 --heads 4
+      - name: Compile NOVA model scripts
+        run: python -m py_compile nova-model/*.py
       - name: Test NOVA v2 architecture
         run: python -m unittest discover -s nova-model -p "test_nova_v2.py" -v
       - name: Create a tiny synthetic corpus
