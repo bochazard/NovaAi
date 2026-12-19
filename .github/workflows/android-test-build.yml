@@ -6,7 +6,11 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: nova-android-test-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test-build:
