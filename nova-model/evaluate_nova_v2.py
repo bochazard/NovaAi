@@ -85,7 +85,7 @@ def main():
         # top_k=1 is deterministic greedy decoding for benchmark reproducibility.
         generation_top_k = 1 if args.benchmark else args.top_k
         with torch.inference_mode():
-            generated = model.generate(ids, args.max_new_tokens, args.temperature, generation_top_k)
+            generated = model.generate(ids, args.max_new_tokens, args.temperature, generation_top_k, eos_token_id=tokenizer.eos_id())
         answer = tokenizer.decode(generated[0, ids.size(1):].tolist())
         result = {
             "prompt": case["prompt"],
