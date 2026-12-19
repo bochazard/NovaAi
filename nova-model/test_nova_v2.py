@@ -34,6 +34,23 @@ class NovaV2Tests(unittest.TestCase):
         self.assertEqual(loss.ndim, 0)
         self.assertTrue(torch.isfinite(loss).item())
 
+
+    def test_chunked_masked_loss_matches_full_cross_entropy(self):
+        ids = torch.randint(0, self.config.vocab_size, (2, 12))
+        targets = torch.randint(0, self.config.vocab_size, (2, 12))
+        targets[:, :4] = -100
+        logits, full_loss = self.model(ids, targets)
+        _, chunked_loss = self.model(ids, targets, return_logits=False, loss_chunk_size=3)
+        self.assertIsNone(self.model(ids, targets, return_logits=False)[0])
+        self.assertTrue(torch.allclose(full_loss, chunked_loss, atol=1e-6))
+        self.assertEqual(tuple(logits.shape), (2, 12, self.config.vocab_size))
+
+    def test_loss_rejects_batch_without_supervised_targets(self):
+        ids = torch.randint(0, self.config.vocab_size, (1, 5))
+        targets = torch.full_like(ids, -100)
+        with self.assertRaisesRegex(ValueError, "no supervised tokens"):
+            self.model(ids, targets, return_logits=False)
+
     def test_generation_preserves_prompt(self):
         ids = torch.randint(0, self.config.vocab_size, (1, 5))
         result = self.model.generate(ids.clone(), max_new_tokens=3, top_k=5)
