@@ -3,21 +3,39 @@ import path from "node:path";
 
 export const ALLOWED_STUDIO_ACTIONS = new Set([
   "create_or_update_script",
+  "read_script_source",
+  "patch_script",
   "create_instance",
-  "set_properties",
+  "clone_instance",
+  "reparent_instance",
+  "rename_instance",
   "delete_instance",
+  "inspect_instance",
+  "list_children",
+  "set_properties",
+  "get_properties",
+  "set_attribute",
+  "get_attributes",
+  "delete_attribute",
+  "add_tag",
+  "remove_tag",
+  "batch_operations",
 ]);
 
 export const ALLOWED_ROBLOX_CLASSES = new Set([
   "Folder", "Model", "Part", "WedgePart", "CornerWedgePart", "MeshPart",
-  "SpawnLocation", "Seat", "TrussPart", "Script", "LocalScript",
-  "ModuleScript", "RemoteEvent", "RemoteFunction", "ProximityPrompt",
-  "ClickDetector", "Attachment", "PointLight", "SpotLight", "SurfaceLight",
-  "SurfaceGui", "BillboardGui", "Decal", "Texture", "ParticleEmitter",
-  "Highlight", "ScreenGui", "Frame", "TextButton", "TextLabel", "TextBox",
-  "ScrollingFrame", "ImageLabel", "ImageButton", "UIListLayout",
-  "UIGridLayout", "UICorner", "UIStroke", "UIGradient", "Sound",
-  "SoundGroup", "Humanoid", "Animation", "Tool",
+  "SpawnLocation", "Seat", "VehicleSeat", "TrussPart", "Script", "LocalScript",
+  "ModuleScript", "RemoteEvent", "RemoteFunction", "BindableEvent", "BindableFunction",
+  "ProximityPrompt", "ClickDetector", "Attachment", "WeldConstraint", "HingeConstraint",
+  "PointLight", "SpotLight", "SurfaceLight", "Atmosphere", "Sky", "BloomEffect",
+  "ColorCorrectionEffect", "DepthOfFieldEffect", "SurfaceGui", "BillboardGui",
+  "Decal", "Texture", "ParticleEmitter", "Trail", "Beam", "Highlight",
+  "ScreenGui", "Frame", "CanvasGroup", "TextButton", "TextLabel", "TextBox",
+  "ScrollingFrame", "ImageLabel", "ImageButton", "ViewportFrame", "UIListLayout",
+  "UIGridLayout", "UIPageLayout", "UICorner", "UIStroke", "UIGradient", "UIPadding",
+  "UIAspectRatioConstraint", "UIScale", "Sound", "SoundGroup", "Humanoid",
+  "HumanoidDescription", "Animation", "Animator", "Tool", "StringValue",
+  "NumberValue", "IntValue", "BoolValue", "ObjectValue", "Color3Value", "Vector3Value",
 ]);
 
 export const ALLOWED_MCP_TOOLS = new Set([
@@ -36,7 +54,7 @@ const SENSITIVE_KEY_FRAGMENTS = [
 ];
 
 const PRIVATE_HOST_REGEX =
-  /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.|169\.254\.|0\.0\.0\.0|\[::1\])/i;
+  /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.|169\.254\.|0\.|::1?$|f[cd][0-9a-f]{2}:|fe[89ab][0-9a-f]:|::ffff:127\.)/i;
 
 export function sanitizeId(raw, fallback = "default-project", maxLen = 96) {
   if (typeof raw !== "string") return fallback;
@@ -89,7 +107,8 @@ export function validateExternalHttpsUrl(rawUrl) {
   if (parsed.protocol !== "https:") {
     throw new Error("Only HTTPS URLs are allowed.");
   }
-  if (!parsed.hostname || PRIVATE_HOST_REGEX.test(parsed.hostname)) {
+  const normalizedHost = parsed.hostname.replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+  if (!normalizedHost || PRIVATE_HOST_REGEX.test(normalizedHost)) {
     throw new Error("Private or loopback hosts are blocked.");
   }
   if (parsed.username || parsed.password) {

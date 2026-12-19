@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -17,19 +18,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,12 +45,12 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -59,15 +61,13 @@ import com.example.data.model.ProjectPlatform
 import com.example.data.remote.NovaSecurityGuard
 import com.example.security.AppCheckDiagnostics
 import com.example.ui.UiState
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.rounded.History
 import com.example.ui.components.DestructiveConfirmationDialog
+import com.example.ui.components.NovaDeckPanel
 import com.example.ui.components.NovaEmptyStateCard
 import com.example.ui.components.NovaErrorBanner
-import com.example.ui.components.NovaSectionHeader
+import com.example.ui.components.NovaSegmentedBar
 import com.example.ui.components.NovaStatusBadge
+import com.example.ui.components.novaBlueprintGrid
 import com.example.ui.theme.NovaAbyss
 import com.example.ui.theme.NovaAmber
 import com.example.ui.theme.NovaCyanAccent
@@ -78,7 +78,8 @@ import com.example.ui.theme.NovaOutline
 import com.example.ui.theme.NovaOutlineSubtle
 import com.example.ui.theme.NovaRoseError
 import com.example.ui.theme.NovaSurface
-import com.example.ui.theme.NovaSurfaceElevated
+import com.example.ui.theme.NovaTextPrimary
+import com.example.ui.theme.NovaTextSecondary
 import com.example.ui.theme.NovaVioletBright
 import com.example.ui.theme.NovaVioletDeep
 import com.example.ui.theme.NovaVioletPrimary
@@ -102,6 +103,7 @@ fun WorkspaceScreen(
     onSwitchAppCheckToRecaptcha: () -> Unit = {},
     onSignOut: () -> Unit,
 ) {
+    var activeTab by remember { mutableIntStateOf(0) } // 0=SPACES, 1=MEMORY, 2=AUDIT
     var showNewDialog by remember { mutableStateOf(false) }
     var projectPendingDelete by remember { mutableStateOf<NovaProject?>(null) }
     var showAppCheckDialog by remember { mutableStateOf(false) }
@@ -136,12 +138,10 @@ fun WorkspaceScreen(
         )
     }
 
-    val targetToDelete = projectPendingDelete
-    if (targetToDelete != null) {
-        val target = targetToDelete
+    projectPendingDelete?.let { target ->
         DestructiveConfirmationDialog(
             title = "Delete Workspace?",
-            description = "Permanently delete '${target.name}' and detach its workspace context?",
+            description = "Permanently delete '${target.name}' and detach its workspace memory?",
             confirmLabel = "Delete",
             onConfirm = {
                 projectPendingDelete = null
@@ -162,166 +162,159 @@ fun WorkspaceScreen(
         )
     }
 
-    LazyColumn(
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(NovaObsidian, NovaAbyss))),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .background(NovaAbyss)
+            .novaBlueprintGrid(),
     ) {
-        // Account & Zero-Trust Session Card
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = NovaSurface),
-                border = BorderStroke(1.dp, NovaOutline),
-                shape = MaterialTheme.shapes.large,
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+        // Operator ID Header + Segmented Tabs
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(NovaObsidian.copy(alpha = 0.94f))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            NovaDeckPanel(accentColor = NovaVioletPrimary, borderColor = NovaOutline) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        val initial = userEmail.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "N"
+                        Surface(
+                            color = NovaVioletDeep,
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, NovaVioletPrimary.copy(alpha = 0.65f)),
+                            modifier = Modifier.size(38.dp),
                         ) {
-                            val initial = userEmail.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "N"
-                            Surface(
-                                color = NovaVioletDeep,
-                                shape = CircleShape,
-                                border = BorderStroke(1.5.dp, NovaVioletBright.copy(alpha = 0.5f)),
-                                modifier = Modifier.size(44.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = initial,
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = NovaVioletBright,
-                                    )
-                                }
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Authenticated Operator", style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    text = userEmail.ifBlank { "Google Account" },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = NovaCyanAccent,
-                                )
-                                Text(
-                                    text = "UID: ${userId.take(12)}...",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(initial, style = MaterialTheme.typography.titleLarge, color = NovaCyanAccent)
                             }
                         }
-                        OutlinedButton(
-                            onClick = onSignOut,
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("sign_out_button"),
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Sign Out")
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = userEmail.ifBlank { "Operator" },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = NovaTextPrimary,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = "UID // ${userId.take(12)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NovaTextSecondary,
+                            )
                         }
                     }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                    OutlinedButton(
+                        onClick = onSignOut,
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, NovaOutline),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("sign_out_button"),
                     ) {
-                        NovaStatusBadge(
-                            label = "App Check: ${if (appCheckDiagnostics.tokenReady) "Verified" else "Attention"}",
-                            dotColor = if (appCheckDiagnostics.tokenReady) NovaEmerald else NovaAmber,
-                        )
-                        TextButton(
-                            onClick = {
-                                onRefreshAppCheck()
-                                showAppCheckDialog = true
-                            },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("workspace_app_check_button"),
-                        ) {
-                            Text("Configure Token")
-                        }
+                        Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("EXIT", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    NovaStatusBadge(
+                        label = "APP CHECK: ${if (appCheckDiagnostics.tokenReady) "OK" else "PENDING"}",
+                        dotColor = if (appCheckDiagnostics.tokenReady) NovaEmerald else NovaAmber,
+                    )
+                    TextButton(
+                        onClick = {
+                            onRefreshAppCheck()
+                            showAppCheckDialog = true
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("workspace_app_check_button"),
+                    ) {
+                        Text("TOKEN", style = MaterialTheme.typography.labelSmall, color = NovaCyanAccent)
                     }
                 }
             }
-        }
 
-        // Workspaces Selector
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = NovaSurface),
-                border = BorderStroke(1.dp, NovaOutline),
-                shape = MaterialTheme.shapes.large,
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("Project Workspaces", style = MaterialTheme.typography.titleLarge)
-                        Button(
-                            onClick = { showNewDialog = true },
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("new_workspace_button"),
+            NovaSegmentedBar(
+                tabs = listOf("SPACES", "MEMORY", "AUDIT"),
+                selectedIndex = activeTab,
+                onSelect = { activeTab = it },
+                tagPrefix = "vault_tab",
+            )
+        }
+        HorizontalDivider(color = NovaOutlineSubtle)
+
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            when (activeTab) {
+                0 -> {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("New")
+                            Text("// WORKSPACES", style = MaterialTheme.typography.labelSmall, color = NovaCyanAccent)
+                            Button(
+                                onClick = { showNewDialog = true },
+                                shape = RoundedCornerShape(6.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = NovaVioletPrimary, contentColor = NovaOnViolet),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("new_workspace_button"),
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("NEW", style = MaterialTheme.typography.labelLarge)
+                            }
                         }
                     }
 
                     when (projectsState) {
-                        is UiState.Loading -> CircularProgressIndicator()
-                        is UiState.Error -> Text(projectsState.message, color = NovaRoseError)
+                        is UiState.Loading -> item { CircularProgressIndicator(color = NovaCyanAccent, strokeWidth = 2.dp) }
+                        is UiState.Error -> item { NovaErrorBanner(message = projectsState.message) }
                         is UiState.Success -> {
                             val list = projectsState.data
-                            list.forEach { proj ->
+                            items(list, key = { it.id }) { proj ->
                                 val isActive = proj.id == activeProject?.id
-                                Surface(
+                                NovaDeckPanel(
+                                    accentColor = if (isActive) NovaEmerald else NovaOutline,
+                                    containerColor = if (isActive) NovaVioletDeep else NovaSurface,
+                                    borderColor = if (isActive) NovaEmerald.copy(alpha = 0.55f) else NovaOutlineSubtle,
                                     onClick = { onSelectProject(proj.id) },
-                                    color = if (isActive) NovaSurfaceElevated else NovaObsidian,
-                                    shape = MaterialTheme.shapes.medium,
-                                    border = BorderStroke(1.dp, if (isActive) NovaVioletBright else NovaOutline),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("workspace_item_${proj.id}"),
+                                    modifier = Modifier.testTag("workspace_item_${proj.id}"),
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(12.dp),
+                                        modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        if (isActive) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.CheckCircle,
-                                                contentDescription = "Active workspace",
-                                                tint = NovaEmerald,
-                                                modifier = Modifier.size(20.dp),
-                                            )
-                                            Spacer(Modifier.width(10.dp))
-                                        }
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(proj.name, style = MaterialTheme.typography.titleMedium)
+                                            Text(proj.name, style = MaterialTheme.typography.titleMedium, color = NovaTextPrimary)
                                             Text(
-                                                text = ProjectPlatform.safeValueOf(proj.platform).label,
+                                                text = ProjectPlatform.safeValueOf(proj.platform).label.uppercase(),
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = NovaCyanAccent,
+                                                color = if (isActive) NovaEmerald else NovaCyanAccent,
                                             )
+                                        }
+                                        if (isActive) {
+                                            NovaStatusBadge(label = "ACTIVE", dotColor = NovaEmerald)
                                         }
                                         if (list.size > 1) {
                                             IconButton(
@@ -341,168 +334,154 @@ fun WorkspaceScreen(
                         }
                     }
                 }
-            }
-        }
 
-        // Active Project Context Memory Editor
-        if (activeProject != null) {
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = NovaSurface),
-                    border = BorderStroke(1.dp, NovaOutline),
-                    shape = MaterialTheme.shapes.large,
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text("Persistent Project Memory", style = MaterialTheme.typography.titleLarge)
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            ProjectPlatform.entries.forEach { p ->
-                                FilterChip(
-                                    selected = editPlatform == p,
-                                    onClick = { editPlatform = p },
-                                    label = { Text(p.label) },
-                                )
+                1 -> {
+                    if (activeProject == null) {
+                        item {
+                            NovaEmptyStateCard(
+                                icon = Icons.Rounded.Save,
+                                title = "No active workspace",
+                                subtitle = "Create or select a workspace in the SPACES tab to configure persistent memory.",
+                            )
+                        }
+                    } else {
+                        item {
+                            val backendUrlValidation = remember(editBackendUrl) {
+                                runCatching { NovaSecurityGuard.validateBackendUrl(editBackendUrl) }
                             }
-                        }
-                        OutlinedTextField(
-                            value = editName,
-                            onValueChange = { editName = it },
-                            label = { Text("Project Name") },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = NovaObsidian,
-                                unfocusedContainerColor = NovaObsidian,
-                            ),
-                        )
-                        OutlinedTextField(
-                            value = editContext,
-                            onValueChange = { editContext = it },
-                            label = { Text("Architectural Context & Memory") },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("project_context_input"),
-                            minLines = 3,
-                            maxLines = 6,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = NovaObsidian,
-                                unfocusedContainerColor = NovaObsidian,
-                            ),
-                        )
-                        val backendUrlValidation = remember(editBackendUrl) {
-                            runCatching { NovaSecurityGuard.validateBackendUrl(editBackendUrl) }
-                        }
-                        OutlinedTextField(
-                            value = editBackendUrl,
-                            onValueChange = { editBackendUrl = it },
-                            label = { Text("NOVA Backend HTTPS URL") },
-                            isError = backendUrlValidation.isFailure,
-                            supportingText = backendUrlValidation.exceptionOrNull()?.message?.let { errMsg ->
-                                { Text(errMsg, color = NovaRoseError) }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = NovaObsidian,
-                                unfocusedContainerColor = NovaObsidian,
-                            ),
-                        )
-                        Button(
-                            onClick = {
-                                onUpdateProject(
-                                    activeProject,
-                                    editName,
-                                    editPlatform,
-                                    editDesc,
-                                    editContext,
-                                    editBackendUrl,
+                            NovaDeckPanel(accentColor = NovaCyanAccent, borderColor = NovaOutline) {
+                                Text("// PERSISTENT MEMORY", style = MaterialTheme.typography.labelSmall, color = NovaCyanAccent)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    ProjectPlatform.entries.forEach { p ->
+                                        FilterChip(
+                                            selected = editPlatform == p,
+                                            onClick = { editPlatform = p },
+                                            label = { Text(p.label, style = MaterialTheme.typography.labelSmall) },
+                                            shape = RoundedCornerShape(5.dp),
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = NovaVioletDeep,
+                                                selectedLabelColor = NovaCyanAccent,
+                                            ),
+                                        )
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = editName,
+                                    onValueChange = { editName = it },
+                                    label = { Text("Workspace Name") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = NovaObsidian,
+                                        unfocusedContainerColor = NovaObsidian,
+                                    ),
                                 )
-                            },
-                            enabled = editName.isNotBlank() && backendUrlValidation.isSuccess,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("save_project_context_button"),
-                        ) {
-                            Icon(Icons.Rounded.Save, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Save Workspace Memory")
+                                OutlinedTextField(
+                                    value = editContext,
+                                    onValueChange = { editContext = it },
+                                    label = { Text("Architecture Context & Memory") },
+                                    minLines = 4,
+                                    maxLines = 7,
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("project_context_input"),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = NovaObsidian,
+                                        unfocusedContainerColor = NovaObsidian,
+                                    ),
+                                )
+                                OutlinedTextField(
+                                    value = editBackendUrl,
+                                    onValueChange = { editBackendUrl = it },
+                                    label = { Text("Backend HTTPS URL") },
+                                    isError = backendUrlValidation.isFailure,
+                                    supportingText = backendUrlValidation.exceptionOrNull()?.message?.let { err ->
+                                        { Text(err, color = NovaRoseError) }
+                                    },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = NovaObsidian,
+                                        unfocusedContainerColor = NovaObsidian,
+                                    ),
+                                )
+                                Button(
+                                    onClick = {
+                                        onUpdateProject(activeProject, editName, editPlatform, editDesc, editContext, editBackendUrl)
+                                    },
+                                    enabled = editName.isNotBlank() && backendUrlValidation.isSuccess,
+                                    shape = RoundedCornerShape(6.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = NovaVioletPrimary, contentColor = NovaOnViolet),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("save_project_context_button"),
+                                ) {
+                                    Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("SAVE MEMORY", style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
                         }
                     }
                 }
-            }
-        }
 
-        // Security & Execution Audit Trail
-        item {
-            NovaSectionHeader(
-                title = "Audit Trail",
-                subtitle = "Verified execution & security events",
-                icon = Icons.Rounded.Security,
-                accent = NovaVioletBright,
-            )
-        }
-
-        when (auditLogsState) {
-            is UiState.Loading -> item { CircularProgressIndicator(color = NovaVioletBright) }
-            is UiState.Error -> item { NovaErrorBanner(message = auditLogsState.message) }
-            is UiState.Success -> {
-                val logs = auditLogsState.data
-                if (logs.isEmpty()) {
-                    item {
-                        NovaEmptyStateCard(
-                            icon = Icons.Rounded.History,
-                            title = "No audit events yet",
-                            subtitle = "Studio operations, MCP connections, and workspace changes will appear here.",
-                            accent = NovaCyanAccent,
-                        )
-                    }
-                } else {
-                    items(logs, key = { it.id }) { log ->
-                        val color = when (log.status) {
-                            "SUCCESS" -> NovaEmerald
-                            "ERROR", "BLOCKED" -> NovaRoseError
-                            else -> NovaAmber
-                        }
-                        Surface(
-                            color = NovaSurface,
-                            shape = MaterialTheme.shapes.medium,
-                            border = BorderStroke(1.dp, NovaOutline),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = "${log.channel} • ${log.action}",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = NovaVioletBright,
-                                    )
-                                    NovaStatusBadge(log.status, color)
-                                }
-                                if (log.target.isNotBlank()) {
-                                    Text(
-                                        text = "Target: ${log.target}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = NovaCyanAccent,
+                2 -> {
+                    when (auditLogsState) {
+                        is UiState.Loading -> item { CircularProgressIndicator(color = NovaCyanAccent, strokeWidth = 2.dp) }
+                        is UiState.Error -> item { NovaErrorBanner(message = auditLogsState.message) }
+                        is UiState.Success -> {
+                            val logs = auditLogsState.data
+                            if (logs.isEmpty()) {
+                                item {
+                                    NovaEmptyStateCard(
+                                        icon = Icons.Rounded.History,
+                                        title = "Audit Stream Empty",
+                                        subtitle = "Studio operations, MCP tool calls, and workspace mutations appear here.",
+                                        accent = NovaCyanAccent,
                                     )
                                 }
-                                Text(
-                                    text = log.detail,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                            } else {
+                                items(logs, key = { it.id }) { log ->
+                                    val color = when (log.status) {
+                                        "SUCCESS" -> NovaEmerald
+                                        "ERROR", "BLOCKED" -> NovaRoseError
+                                        else -> NovaAmber
+                                    }
+                                    NovaDeckPanel(accentColor = color, borderColor = NovaOutlineSubtle) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = "${log.channel} // ${log.action}".uppercase(),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = NovaVioletBright,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            NovaStatusBadge(log.status, color)
+                                        }
+                                        if (log.target.isNotBlank()) {
+                                            Text(
+                                                text = "TARGET: ${log.target}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = NovaCyanAccent,
+                                            )
+                                        }
+                                        Text(
+                                            text = log.detail,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = NovaTextSecondary,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -525,8 +504,9 @@ private fun CreateWorkspaceDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = NovaSurfaceElevated,
-        title = { Text("Create NOVA Workspace", fontWeight = FontWeight.Bold) },
+        containerColor = NovaSurface,
+        shape = RoundedCornerShape(12.dp),
+        title = { Text("NEW WORKSPACE", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -534,17 +514,16 @@ private fun CreateWorkspaceDialog(
                     onValueChange = { name = it },
                     label = { Text("Workspace Name") },
                     singleLine = true,
+                    shape = RoundedCornerShape(6.dp),
                     modifier = Modifier.testTag("dialog_workspace_name_input"),
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     ProjectPlatform.entries.forEach { p ->
                         FilterChip(
                             selected = platform == p,
                             onClick = { platform = p },
-                            label = { Text(p.label) },
+                            label = { Text(p.label, style = MaterialTheme.typography.labelSmall) },
+                            shape = RoundedCornerShape(5.dp),
                         )
                     }
                 }
@@ -553,12 +532,14 @@ private fun CreateWorkspaceDialog(
                     onValueChange = { desc = it },
                     label = { Text("Description") },
                     maxLines = 2,
+                    shape = RoundedCornerShape(6.dp),
                 )
                 OutlinedTextField(
                     value = context,
                     onValueChange = { context = it },
                     label = { Text("Initial Architecture Context") },
                     maxLines = 3,
+                    shape = RoundedCornerShape(6.dp),
                 )
             }
         },
@@ -566,14 +547,16 @@ private fun CreateWorkspaceDialog(
             Button(
                 onClick = { onCreate(name.trim(), platform, desc.trim(), context.trim()) },
                 enabled = name.isNotBlank(),
+                shape = RoundedCornerShape(6.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = NovaVioletPrimary, contentColor = NovaOnViolet),
                 modifier = Modifier.testTag("dialog_create_workspace_confirm"),
             ) {
-                Text("Create")
+                Text("CREATE", style = MaterialTheme.typography.labelLarge)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text("CANCEL", style = MaterialTheme.typography.labelLarge, color = NovaTextSecondary)
             }
         },
     )

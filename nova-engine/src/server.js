@@ -275,11 +275,33 @@ export function createNovaServer(overrides = {}) {
           action,
           targetPath: sanitizeText(body.targetPath || "Workspace", 200),
           name: sanitizeText(body.name || "NovaArtifact", 100),
+          newName: body.newName ? sanitizeText(body.newName, 100) : undefined,
+          newParentPath: body.newParentPath ? sanitizeText(body.newParentPath, 200) : undefined,
           className: className || "Folder",
           properties: body.properties && typeof body.properties === "object" && !Array.isArray(body.properties)
             ? body.properties
             : undefined,
-          source: typeof body.source === "string" ? body.source.slice(0, 20_000) : undefined,
+          attributes: body.attributes && typeof body.attributes === "object" && !Array.isArray(body.attributes)
+            ? body.attributes
+            : undefined,
+          tags: Array.isArray(body.tags) ? body.tags.slice(0, 20).map((t) => sanitizeText(String(t), 64)).filter(Boolean) : undefined,
+          key: body.key ? sanitizeText(body.key, 100) : undefined,
+          value: body.value !== undefined ? body.value : undefined,
+          tag: body.tag ? sanitizeText(body.tag, 64) : undefined,
+          patch: body.patch && typeof body.patch === "object" && !Array.isArray(body.patch)
+            ? {
+                find: typeof body.patch.find === "string" ? body.patch.find.slice(0, 10_000) : "",
+                replace: typeof body.patch.replace === "string" ? body.patch.replace.slice(0, 10_000) : "",
+              }
+            : undefined,
+          propertyNames: Array.isArray(body.propertyNames)
+            ? body.propertyNames.slice(0, 40).map((p) => sanitizeText(String(p), 64)).filter(Boolean)
+            : undefined,
+          children: Array.isArray(body.children) ? body.children.slice(0, 50) : undefined,
+          operations: action === "batch_operations" && Array.isArray(body.operations)
+            ? body.operations.slice(0, 25)
+            : undefined,
+          source: typeof body.source === "string" ? body.source.slice(0, 50_000) : undefined,
           confirmDestructive: body.confirmDestructive === true,
           origin: sanitizeText(body.origin || "nova-engine", 64),
           createdAt: new Date().toISOString(),

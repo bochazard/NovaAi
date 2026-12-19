@@ -3,19 +3,22 @@ package com.example.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -43,6 +46,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -55,11 +60,12 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.theme.NovaAbyss
 import com.example.ui.theme.NovaCyanAccent
 import com.example.ui.theme.NovaEmerald
-import com.example.ui.theme.NovaLavenderGlow
 import com.example.ui.theme.NovaObsidian
 import com.example.ui.theme.NovaOnViolet
 import com.example.ui.theme.NovaOutline
@@ -68,6 +74,8 @@ import com.example.ui.theme.NovaRoseContainer
 import com.example.ui.theme.NovaRoseError
 import com.example.ui.theme.NovaSurface
 import com.example.ui.theme.NovaSurfaceElevated
+import com.example.ui.theme.NovaTextPrimary
+import com.example.ui.theme.NovaTextSecondary
 import com.example.ui.theme.NovaVioletBright
 import com.example.ui.theme.NovaVioletDeep
 import com.example.ui.theme.NovaVioletPrimary
@@ -75,50 +83,194 @@ import kotlinx.coroutines.delay
 
 fun novaGeminiAuroraBrush(): Brush = Brush.linearGradient(
     colors = listOf(
+        NovaTextPrimary,
         NovaVioletBright,
-        NovaLavenderGlow,
         NovaCyanAccent,
     )
 )
 
-fun novaElectricButtonBrush(): Brush = Brush.horizontalGradient(
+fun novaSignalGradient(): Brush = Brush.horizontalGradient(
     colors = listOf(
         NovaVioletPrimary,
-        Color(0xFF7C3AED),
+        NovaCyanAccent,
     )
 )
 
+/**
+ * Subtle architectural blueprint dot-matrix background — gives the entire NOVA Deck
+ * an unmistakable engineering console feel rather than a flat chatbot surface.
+ */
+fun Modifier.novaBlueprintGrid(
+    dotColor: Color = NovaOutline.copy(alpha = 0.42f),
+    stepDp: Dp = 26.dp,
+): Modifier = drawBehind {
+    val stepPx = stepDp.toPx().coerceAtLeast(16f)
+    val radius = 1.1.dp.toPx()
+    var y = stepPx * 0.5f
+    while (y < size.height) {
+        var x = stepPx * 0.5f
+        while (x < size.width) {
+            drawCircle(color = dotColor, radius = radius, center = Offset(x, y))
+            x += stepPx
+        }
+        y += stepPx
+    }
+}
+
+/**
+ * Beveled square brand emblem — sharp orbital mark instead of circular AI sparkles.
+ */
 @Composable
-fun NovaSparkleEmblem(
+fun NovaBrandMark(
     modifier: Modifier = Modifier,
-    sizeDp: Int = 28,
+    sizeDp: Int = 30,
 ) {
     Box(
         modifier = modifier
             .size(sizeDp.dp)
-            .clip(CircleShape)
+            .clip(RoundedCornerShape((sizeDp * 0.24f).dp))
             .background(
                 Brush.linearGradient(
-                    colors = listOf(
-                        NovaVioletPrimary.copy(alpha = 0.85f),
-                        NovaCyanAccent.copy(alpha = 0.55f),
-                    )
+                    colors = listOf(NovaVioletPrimary, NovaCyanAccent.copy(alpha = 0.8f))
                 )
             )
             .padding(1.25.dp)
-            .clip(CircleShape)
+            .clip(RoundedCornerShape(((sizeDp * 0.24f) - 1f).coerceAtLeast(3f).dp))
             .background(NovaObsidian),
         contentAlignment = Alignment.Center,
     ) {
         Image(
             painter = painterResource(id = R.drawable.nova_ai_logo),
-            contentDescription = "NOVA AI logo",
+            contentDescription = "NOVA AI mark",
             contentScale = ContentScale.Fit,
             modifier = Modifier.size((sizeDp * 0.72f).dp),
         )
     }
 }
 
+@Composable
+fun NovaSparkleEmblem(
+    modifier: Modifier = Modifier,
+    sizeDp: Int = 28,
+) = NovaBrandMark(modifier = modifier, sizeDp = sizeDp)
+
+/**
+ * Precision technical panel with optional left-edge vertical signal bar.
+ */
+@Composable
+fun NovaDeckPanel(
+    modifier: Modifier = Modifier,
+    accentColor: Color? = null,
+    containerColor: Color = NovaSurface,
+    borderColor: Color = NovaOutlineSubtle,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(10.dp)
+    val baseModifier = if (onClick != null) {
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(onClick = onClick)
+    } else {
+        modifier.fillMaxWidth()
+    }
+    Surface(
+        modifier = baseModifier,
+        color = containerColor,
+        shape = shape,
+        border = BorderStroke(1.dp, borderColor),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+        ) {
+            if (accentColor != null) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .fillMaxHeight()
+                        .background(accentColor),
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                content = content,
+            )
+        }
+    }
+}
+
+/**
+ * Sharp full-width segmented tab rail with bottom electric signal bar.
+ */
+@Composable
+fun NovaSegmentedBar(
+    tabs: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    tagPrefix: String = "seg_tab",
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = NovaObsidian,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, NovaOutlineSubtle),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            tabs.forEachIndexed { index, label ->
+                val active = index == selectedIndex
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (active) NovaSurfaceElevated else Color.Transparent)
+                        .clickable { onSelect(index) }
+                        .testTag("${tagPrefix}_$index"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = if (active) NovaTextPrimary else NovaTextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .height(2.dp)
+                                .fillMaxWidth(if (active) 0.55f else 0f)
+                                .background(if (active) NovaCyanAccent else Color.Transparent),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Compact monospace LED telemetry badge.
+ */
 @Composable
 fun NovaStatusBadge(
     label: String,
@@ -127,33 +279,24 @@ fun NovaStatusBadge(
 ) {
     Surface(
         modifier = modifier,
-        color = dotColor.copy(alpha = 0.12f),
-        shape = RoundedCornerShape(99.dp),
-        border = BorderStroke(1.dp, dotColor.copy(alpha = 0.38f)),
+        color = dotColor.copy(alpha = 0.1f),
+        shape = RoundedCornerShape(5.dp),
+        border = BorderStroke(1.dp, dotColor.copy(alpha = 0.36f)),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(dotColor.copy(alpha = 0.25f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(dotColor),
-                )
-            }
+                    .size(6.dp)
+                    .background(dotColor, RoundedCornerShape(1.5.dp)),
+            )
             Text(
-                text = label,
+                text = label.uppercase(),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = NovaTextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -165,9 +308,10 @@ fun NovaStatusBadge(
 fun NovaSectionHeader(
     title: String,
     modifier: Modifier = Modifier,
+    eyebrow: String? = null,
     subtitle: String? = null,
     icon: ImageVector? = null,
-    accent: Color = NovaVioletBright,
+    accent: Color = NovaCyanAccent,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
@@ -182,9 +326,9 @@ fun NovaSectionHeader(
         ) {
             if (icon != null) {
                 Surface(
-                    color = accent.copy(alpha = 0.14f),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, accent.copy(alpha = 0.3f)),
+                    color = accent.copy(alpha = 0.1f),
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.32f)),
                     modifier = Modifier.size(34.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -197,12 +341,21 @@ fun NovaSectionHeader(
                     }
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                if (!eyebrow.isNullOrBlank()) {
+                    Text(
+                        text = "// ${eyebrow.uppercase()}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                    color = NovaTextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -210,7 +363,7 @@ fun NovaSectionHeader(
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = NovaTextSecondary,
                     )
                 }
             }
@@ -230,56 +383,71 @@ fun NovaErrorBanner(
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = NovaRoseContainer.copy(alpha = 0.92f),
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, NovaRoseError.copy(alpha = 0.45f)),
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, NovaRoseError.copy(alpha = 0.55f)),
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .fillMaxHeight()
+                    .background(NovaRoseError),
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.ErrorOutline,
-                    contentDescription = "Error",
-                    tint = NovaRoseError,
-                    modifier = Modifier
-                        .padding(top = 1.dp)
-                        .size(19.dp),
-                )
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.weight(1f),
-                )
-                if (onDismiss != null) {
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.minimumInteractiveComponentSize(),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Dismiss error",
-                            tint = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f),
-                            modifier = Modifier.size(18.dp),
-                        )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ErrorOutline,
+                        contentDescription = "Fault",
+                        tint = NovaRoseError,
+                        modifier = Modifier
+                            .padding(top = 1.dp)
+                            .size(18.dp),
+                    )
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NovaTextPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (onDismiss != null) {
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.minimumInteractiveComponentSize(),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Dismiss error",
+                                tint = NovaTextSecondary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
-            }
-            if (!actionLabel.isNullOrBlank() && onAction != null) {
-                TextButton(
-                    onClick = onAction,
-                    modifier = Modifier.minimumInteractiveComponentSize(),
-                ) {
-                    Text(
-                        text = actionLabel,
-                        color = NovaRoseError,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                if (!actionLabel.isNullOrBlank() && onAction != null) {
+                    TextButton(
+                        onClick = onAction,
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                    ) {
+                        Text(
+                            text = actionLabel.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NovaRoseError,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
             }
         }
@@ -292,44 +460,45 @@ fun NovaEmptyStateCard(
     title: String,
     subtitle: String,
     modifier: Modifier = Modifier,
-    accent: Color = NovaVioletBright,
+    accent: Color = NovaCyanAccent,
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = NovaSurface.copy(alpha = 0.72f),
-        shape = RoundedCornerShape(20.dp),
+        color = NovaSurface.copy(alpha = 0.8f),
+        shape = RoundedCornerShape(10.dp),
         border = BorderStroke(1.dp, NovaOutlineSubtle),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 24.dp),
+                .padding(horizontal = 20.dp, vertical = 26.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Surface(
-                color = accent.copy(alpha = 0.14f),
-                shape = CircleShape,
-                modifier = Modifier.size(48.dp),
+                color = accent.copy(alpha = 0.1f),
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.3f)),
+                modifier = Modifier.size(44.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
                         tint = accent,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
             }
             Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                text = title.uppercase(),
+                style = MaterialTheme.typography.labelLarge,
+                color = NovaTextPrimary,
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = NovaTextSecondary,
             )
         }
     }
@@ -357,15 +526,15 @@ fun NovaCodeViewer(
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = NovaObsidian,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, NovaOutline.copy(alpha = 0.8f)),
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, NovaOutline),
     ) {
         Column {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(NovaSurfaceElevated.copy(alpha = 0.65f))
-                    .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    .background(NovaAbyss)
+                    .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -374,31 +543,36 @@ fun NovaCodeViewer(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f),
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .background(NovaCyanAccent, RoundedCornerShape(1.5.dp)),
+                    )
                     Text(
-                        text = title,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = NovaVioletBright,
+                        text = title.uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NovaTextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (language.isNotBlank()) {
                         Surface(
-                            color = NovaVioletDeep.copy(alpha = 0.85f),
-                            shape = RoundedCornerShape(6.dp),
+                            color = NovaVioletDeep,
+                            shape = RoundedCornerShape(4.dp),
                         ) {
                             Text(
                                 text = language.uppercase(),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = NovaCyanAccent,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                color = NovaVioletBright,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                             )
                         }
                     }
                     if (lineCount > 1) {
                         Text(
-                            text = "$lineCount lines",
+                            text = "${lineCount}L",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = NovaTextSecondary,
                         )
                     }
                 }
@@ -414,8 +588,8 @@ fun NovaCodeViewer(
                     Icon(
                         imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
                         contentDescription = if (copied) "Copied code" else "Copy code",
-                        tint = if (copied) NovaEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
+                        tint = if (copied) NovaEmerald else NovaTextSecondary,
+                        modifier = Modifier.size(16.dp),
                     )
                 }
             }
@@ -426,12 +600,12 @@ fun NovaCodeViewer(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
             ) {
                 Text(
                     text = code,
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = NovaTextPrimary,
                 )
             }
         }
@@ -449,6 +623,7 @@ fun DestructiveConfirmationDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = NovaSurfaceElevated,
+        shape = RoundedCornerShape(12.dp),
         icon = {
             Icon(
                 imageVector = Icons.Rounded.WarningAmber,
@@ -458,8 +633,8 @@ fun DestructiveConfirmationDialog(
         },
         title = {
             Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
+                text = title.uppercase(),
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
             )
         },
@@ -467,19 +642,20 @@ fun DestructiveConfirmationDialog(
             Text(
                 text = description,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = NovaTextSecondary,
             )
         },
         confirmButton = {
             Button(
                 onClick = onConfirm,
+                shape = RoundedCornerShape(6.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = NovaRoseError,
                     contentColor = NovaObsidian,
                 ),
                 modifier = Modifier.testTag("confirm_destructive_action"),
             ) {
-                Text(confirmLabel, fontWeight = FontWeight.Bold)
+                Text(confirmLabel.uppercase(), style = MaterialTheme.typography.labelLarge)
             }
         },
         dismissButton = {
@@ -487,7 +663,7 @@ fun DestructiveConfirmationDialog(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("cancel_destructive_action"),
             ) {
-                Text("Cancel")
+                Text("CANCEL", style = MaterialTheme.typography.labelLarge, color = NovaTextSecondary)
             }
         },
     )
@@ -535,15 +711,15 @@ fun NovaRichMarkdownContent(
                                 trimmed == "---" || trimmed == "***" -> {
                                     HorizontalDivider(
                                         modifier = Modifier.padding(vertical = 4.dp),
-                                        color = NovaOutline.copy(alpha = 0.6f),
+                                        color = NovaOutline,
                                     )
                                 }
                                 line.startsWith("### ") -> {
                                     Text(
                                         text = buildInlineStyledText(line.removePrefix("### ").trim()),
                                         style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = NovaVioletBright,
+                                        fontWeight = FontWeight.Bold,
+                                        color = NovaCyanAccent,
                                     )
                                 }
                                 line.startsWith("## ") -> {
@@ -551,7 +727,7 @@ fun NovaRichMarkdownContent(
                                         text = buildInlineStyledText(line.removePrefix("## ").trim()),
                                         style = MaterialTheme.typography.titleLarge,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = NovaTextPrimary,
                                     )
                                 }
                                 line.startsWith("# ") -> {
@@ -559,28 +735,32 @@ fun NovaRichMarkdownContent(
                                         text = buildInlineStyledText(line.removePrefix("# ").trim()),
                                         style = MaterialTheme.typography.headlineSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = NovaTextPrimary,
                                     )
                                 }
                                 trimmed.startsWith("> ") -> {
                                     Surface(
-                                        color = NovaSurfaceElevated.copy(alpha = 0.7f),
-                                        shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(1.dp, NovaVioletBright.copy(alpha = 0.25f)),
+                                        color = NovaObsidian,
+                                        shape = RoundedCornerShape(6.dp),
+                                        border = BorderStroke(1.dp, NovaOutlineSubtle),
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
-                                        Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(IntrinsicSize.Min),
+                                        ) {
                                             Box(
                                                 modifier = Modifier
                                                     .width(3.dp)
-                                                    .height(18.dp)
-                                                    .background(NovaVioletBright, RoundedCornerShape(99.dp))
+                                                    .fillMaxHeight()
+                                                    .background(NovaCyanAccent),
                                             )
-                                            Spacer(Modifier.width(10.dp))
                                             Text(
                                                 text = buildInlineStyledText(trimmed.removePrefix("> ").trim()),
                                                 style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                color = NovaTextSecondary,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                             )
                                         }
                                     }
@@ -592,19 +772,20 @@ fun NovaRichMarkdownContent(
                                     ) {
                                         Surface(
                                             color = NovaVioletDeep,
-                                            shape = RoundedCornerShape(6.dp),
+                                            shape = RoundedCornerShape(4.dp),
+                                            border = BorderStroke(1.dp, NovaVioletPrimary.copy(alpha = 0.5f)),
                                         ) {
                                             Text(
-                                                text = numberedMatch.groupValues[1],
+                                                text = numberedMatch.groupValues[1].padStart(2, '0'),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = NovaVioletBright,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
                                             )
                                         }
                                         Text(
                                             text = buildInlineStyledText(numberedMatch.groupValues[2].trim()),
                                             style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurface,
+                                            color = NovaTextPrimary,
                                             modifier = Modifier.weight(1f),
                                         )
                                     }
@@ -618,14 +799,13 @@ fun NovaRichMarkdownContent(
                                         Box(
                                             modifier = Modifier
                                                 .padding(top = 8.dp)
-                                                .size(6.dp)
-                                                .clip(CircleShape)
-                                                .background(NovaVioletBright),
+                                                .size(5.dp)
+                                                .background(NovaCyanAccent, RoundedCornerShape(1.dp)),
                                         )
                                         Text(
                                             text = buildInlineStyledText(body),
                                             style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurface,
+                                            color = NovaTextPrimary,
                                             modifier = Modifier.weight(1f),
                                         )
                                     }
@@ -634,7 +814,7 @@ fun NovaRichMarkdownContent(
                                     Text(
                                         text = buildInlineStyledText(line),
                                         style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = NovaTextPrimary,
                                     )
                                 }
                             }

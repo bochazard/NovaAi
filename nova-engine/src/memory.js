@@ -124,7 +124,7 @@ export class LongContextMemoryManager {
   appendMessage(rawProjectId, { role = "USER", content = "", mode = "ARCHITECT", tags = [] } = {}) {
     const state = this.ensureProject(rawProjectId);
     const cleanContent = sanitizeText(content, 16_000);
-    if (!cleanContent) return state;
+    if (!cleanContent) return null;
 
     const entry = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -175,7 +175,9 @@ export class LongContextMemoryManager {
       if (!text || usedTokens >= effectiveBudget) return;
       const remaining = Math.min(maxTokens, effectiveBudget - usedTokens);
       if (remaining < 40) return;
-      const trimmed = estimateTokens(text) > remaining ? text.slice(0, remaining * 4) + "\n...[truncated]" : text;
+      const suffix = "\n...[truncated]";
+      const maxChars = Math.max(0, remaining * 4 - suffix.length);
+      const trimmed = estimateTokens(text) > remaining ? text.slice(0, maxChars) + suffix : text;
       usedTokens += estimateTokens(trimmed);
       sections.push({ label, content: trimmed });
     };

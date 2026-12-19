@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -17,20 +18,22 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -38,33 +41,27 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Architecture
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RocketLaunch
-import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -87,12 +84,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -115,16 +109,16 @@ import com.example.ui.PlanUiState
 import com.example.ui.UiState
 import com.example.ui.components.DestructiveConfirmationDialog
 import com.example.ui.components.NovaCodeViewer
+import com.example.ui.components.NovaDeckPanel
 import com.example.ui.components.NovaErrorBanner
 import com.example.ui.components.NovaRichMarkdownContent
-import com.example.ui.components.NovaSparkleEmblem
+import com.example.ui.components.NovaSegmentedBar
 import com.example.ui.components.NovaStatusBadge
-import com.example.ui.components.novaGeminiAuroraBrush
+import com.example.ui.components.novaBlueprintGrid
 import com.example.ui.theme.NovaAbyss
 import com.example.ui.theme.NovaAmber
 import com.example.ui.theme.NovaCyanAccent
 import com.example.ui.theme.NovaEmerald
-import com.example.ui.theme.NovaLavenderGlow
 import com.example.ui.theme.NovaObsidian
 import com.example.ui.theme.NovaOnViolet
 import com.example.ui.theme.NovaOutline
@@ -161,7 +155,7 @@ fun NovaEngineScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var subTab by remember { mutableIntStateOf(0) } // 0 = Chat, 1 = Autonomous Planner
+    var subTab by remember { mutableIntStateOf(0) } // 0 = CONSOLE, 1 = BLUEPRINT
     var promptText by remember { mutableStateOf("") }
     var attachedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var imageError by remember { mutableStateOf<String?>(null) }
@@ -185,7 +179,6 @@ fun NovaEngineScreen(
                         val raw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                             val src = ImageDecoder.createSource(context.contentResolver, uri)
                             ImageDecoder.decodeBitmap(src) { decoder, _, _ ->
-                                // Force software allocation so scaling/compression never crashes on HARDWARE bitmaps
                                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                                 decoder.isMutableRequired = false
                             }
@@ -200,18 +193,16 @@ fun NovaEngineScreen(
                     .onSuccess { bmp -> attachedBitmap = bmp }
                     .onFailure {
                         attachedBitmap = null
-                        imageError = "Could not load that image. Please choose a standard PNG or JPEG photo."
+                        imageError = "Unable to decode that image. Select a standard PNG or JPEG."
                     }
             }
         }
     }
 
-    val stepToConfirm = pendingConfirmStep
-    if (stepToConfirm != null) {
-        val step = stepToConfirm
+    pendingConfirmStep?.let { step ->
         DestructiveConfirmationDialog(
             title = "Confirm Studio Operation",
-            description = "Step '${step.title}' (${step.actionType} on ${step.targetPath}) is marked as destructive or high-impact. Dispatch to NOVA backend?",
+            description = "Step '${step.title}' (${step.actionType} on ${step.targetPath}) is marked high-impact. Dispatch to NOVA backend?",
             confirmLabel = "Execute Step",
             onConfirm = {
                 onDispatchPlanStep(step)
@@ -235,14 +226,27 @@ fun NovaEngineScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(NovaObsidian, NovaAbyss, Color(0xFF140D2A))
-                )
-            ),
+            .background(NovaAbyss)
+            .novaBlueprintGrid(),
     ) {
+        // First-class top mode switcher — replaces hidden chatbot "Plan" chip
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(NovaObsidian.copy(alpha = 0.92f))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            NovaSegmentedBar(
+                tabs = listOf("01 CONSOLE", "02 BLUEPRINT"),
+                selectedIndex = subTab,
+                onSelect = { subTab = it },
+                tagPrefix = "deck_mode_tab",
+            )
+        }
+        HorizontalDivider(color = NovaOutlineSubtle)
+
         if (subTab == 0) {
-            ReasoningChatBody(
+            CommandConsoleBody(
                 modifier = Modifier.weight(1f),
                 activeProject = activeProject,
                 selectedMode = selectedMode,
@@ -253,7 +257,7 @@ fun NovaEngineScreen(
                 imageError = imageError,
                 onDismissImageError = { imageError = null },
                 onSelectMode = onSelectMode,
-                onOpenPlanner = { subTab = 1 },
+                onOpenBlueprint = { subTab = 1 },
                 onOpenAppCheckRecovery = {
                     onRefreshAppCheck()
                     showAppCheckDialog = true
@@ -265,11 +269,11 @@ fun NovaEngineScreen(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     }.onFailure {
-                        imageError = "Photo picker is unavailable on this device."
+                        imageError = "Photo picker unavailable on this device."
                     }
                 },
                 onClearImage = { attachedBitmap = null },
-                onQuickPrompt = { promptText = it },
+                onQuickDirective = { promptText = it },
                 onSend = {
                     val toSend = promptText.trim()
                     if (toSend.isNotEmpty()) {
@@ -282,21 +286,17 @@ fun NovaEngineScreen(
                 },
             )
         } else {
-            AutonomousPlannerBody(
+            BlueprintPlannerDeck(
                 modifier = Modifier.weight(1f),
                 goalText = planGoalText,
                 targetHint = planTargetHint,
                 planState = planState,
-                onBackToChat = { subTab = 0 },
                 onGoalChange = { planGoalText = it },
                 onTargetChange = { planTargetHint = it },
                 onGenerate = { onGeneratePlan(planGoalText.trim(), planTargetHint) },
                 onDispatchStep = { step ->
-                    if (step.requiresConfirmation) {
-                        pendingConfirmStep = step
-                    } else {
-                        onDispatchPlanStep(step)
-                    }
+                    if (step.requiresConfirmation) pendingConfirmStep = step
+                    else onDispatchPlanStep(step)
                 },
             )
         }
@@ -304,7 +304,7 @@ fun NovaEngineScreen(
 }
 
 @Composable
-private fun ReasoningChatBody(
+private fun CommandConsoleBody(
     modifier: Modifier,
     activeProject: NovaProject?,
     selectedMode: ReasoningMode,
@@ -315,12 +315,12 @@ private fun ReasoningChatBody(
     imageError: String?,
     onDismissImageError: () -> Unit,
     onSelectMode: (ReasoningMode) -> Unit,
-    onOpenPlanner: () -> Unit,
+    onOpenBlueprint: () -> Unit,
     onOpenAppCheckRecovery: () -> Unit,
     onPromptChange: (String) -> Unit,
     onAttachImage: () -> Unit,
     onClearImage: () -> Unit,
-    onQuickPrompt: (String) -> Unit,
+    onQuickDirective: (String) -> Unit,
     onSend: () -> Unit,
 ) {
     val listState = rememberLazyListState()
@@ -340,8 +340,8 @@ private fun ReasoningChatBody(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             when (messagesState) {
                 is UiState.Loading -> {
@@ -352,28 +352,27 @@ private fun ReasoningChatBody(
                                 .padding(48.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            CircularProgressIndicator(color = NovaVioletBright)
+                            CircularProgressIndicator(color = NovaCyanAccent, strokeWidth = 2.dp)
                         }
                     }
                 }
                 is UiState.Error -> {
-                    item {
-                        NovaErrorBanner(message = messagesState.message)
-                    }
+                    item { NovaErrorBanner(message = messagesState.message) }
                 }
                 is UiState.Success -> {
                     if (messages.isEmpty() && streamState is EngineStreamState.Idle) {
                         item {
-                            NovaGreetingCanvas(
+                            NovaMissionLaunchpad(
                                 activeProject = activeProject,
                                 selectedMode = selectedMode,
-                                onQuickPrompt = onQuickPrompt,
-                                onOpenPlanner = onOpenPlanner,
+                                onSelectMode = onSelectMode,
+                                onQuickDirective = onQuickDirective,
+                                onOpenBlueprint = onOpenBlueprint,
                             )
                         }
                     } else {
                         items(messages, key = { it.id }) { msg ->
-                            NovaMessageTurn(msg)
+                            NovaConsoleLogEntry(msg)
                         }
                     }
                 }
@@ -382,15 +381,15 @@ private fun ReasoningChatBody(
             when (streamState) {
                 is EngineStreamState.Thinking -> {
                     item(key = "streaming_thinking") {
-                        NovaStreamingTurn(
-                            text = "Thinking through architecture and constraints...",
+                        NovaTransmittingEntry(
+                            text = "Evaluating architecture, routing constraints, and tools...",
                             isThinkingOnly = true,
                         )
                     }
                 }
                 is EngineStreamState.Streaming -> {
                     item(key = "streaming_live") {
-                        NovaStreamingTurn(
+                        NovaTransmittingEntry(
                             text = streamState.partialText,
                             isThinkingOnly = false,
                         )
@@ -402,7 +401,7 @@ private fun ReasoningChatBody(
                             streamState.message.contains("403")
                         NovaErrorBanner(
                             message = streamState.message,
-                            actionLabel = if (isAppCheckError) "Fix App Check / Debug Token" else null,
+                            actionLabel = if (isAppCheckError) "Fix App Check Token" else null,
                             onAction = if (isAppCheckError) onOpenAppCheckRecovery else null,
                             modifier = if (isAppCheckError) Modifier.testTag("fix_app_check_button") else Modifier,
                         )
@@ -420,14 +419,14 @@ private fun ReasoningChatBody(
             )
         }
 
-        NovaFloatingComposerBar(
+        NovaDockedCommandBar(
             promptText = promptText,
             selectedMode = selectedMode,
             attachedBitmap = attachedBitmap,
             streamState = streamState,
             onPromptChange = onPromptChange,
             onSelectMode = onSelectMode,
-            onOpenPlanner = onOpenPlanner,
+            onOpenBlueprint = onOpenBlueprint,
             onAttachImage = onAttachImage,
             onClearImage = onClearImage,
             onSend = onSend,
@@ -435,465 +434,237 @@ private fun ReasoningChatBody(
     }
 }
 
-@Composable
-private fun NovaFloatingComposerBar(
-    promptText: String,
-    selectedMode: ReasoningMode,
-    attachedBitmap: Bitmap?,
-    streamState: EngineStreamState,
-    onPromptChange: (String) -> Unit,
-    onSelectMode: (ReasoningMode) -> Unit,
-    onOpenPlanner: () -> Unit,
-    onAttachImage: () -> Unit,
-    onClearImage: () -> Unit,
-    onSend: () -> Unit,
-) {
-    var showModeMenu by remember { mutableStateOf(false) }
-    val busy = streamState is EngineStreamState.Thinking || streamState is EngineStreamState.Streaming
-    val canSend = !busy && promptText.isNotBlank()
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-    ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 720.dp)
-                .align(Alignment.Center),
-            color = NovaSurface,
-            shape = RoundedCornerShape(28.dp),
-            border = BorderStroke(
-                1.dp,
-                if (canSend) NovaVioletBright.copy(alpha = 0.55f) else NovaOutline.copy(alpha = 0.75f),
-            ),
-            tonalElevation = 4.dp,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 8.dp),
-            ) {
-                if (attachedBitmap != null) {
-                    Surface(
-                        color = NovaSurfaceElevated,
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, NovaCyanAccent.copy(alpha = 0.35f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 6.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Image(
-                                bitmap = attachedBitmap.asImageBitmap(),
-                                contentDescription = "Attached visual context",
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(10.dp)),
-                                contentScale = ContentScale.Crop,
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Image attached",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = NovaCyanAccent,
-                                )
-                                Text(
-                                    text = "Ready for NOVA vision analysis",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = NovaTextSecondary,
-                                )
-                            }
-                            IconButton(
-                                onClick = onClearImage,
-                                modifier = Modifier.minimumInteractiveComponentSize(),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Remove attached image",
-                                    tint = NovaTextSecondary,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                TextField(
-                    value = promptText,
-                    onValueChange = onPromptChange,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("engine_prompt_input"),
-                    placeholder = {
-                        Text(
-                            text = "Ask NOVA anything...",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = NovaTextSecondary,
-                        )
-                    },
-                    maxLines = 5,
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
-                        disabledContainerColor = Color.Transparent,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        disabledIndicatorColor = Color.Transparent,
-                        focusedTextColor = NovaTextPrimary,
-                        unfocusedTextColor = NovaTextPrimary,
-                        cursorColor = NovaVioletBright,
-                    ),
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .horizontalScroll(rememberScrollState()),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        IconButton(
-                            onClick = onAttachImage,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("attach_image_button"),
-                        ) {
-                            Surface(
-                                color = NovaSurfaceElevated,
-                                shape = CircleShape,
-                                modifier = Modifier.size(34.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = "Attach screenshot or diagram",
-                                        tint = NovaTextPrimary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            }
-                        }
-
-                        Box {
-                            Surface(
-                                onClick = { showModeMenu = true },
-                                color = NovaVioletDeep.copy(alpha = 0.72f),
-                                shape = RoundedCornerShape(99.dp),
-                                border = BorderStroke(1.dp, NovaVioletBright.copy(alpha = 0.35f)),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("composer_mode_selector"),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Psychology,
-                                        contentDescription = null,
-                                        tint = NovaVioletBright,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Text(
-                                        text = selectedMode.shortLabel,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = NovaTextPrimary,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Icon(
-                                        imageVector = Icons.Rounded.ExpandMore,
-                                        contentDescription = "Change reasoning mode",
-                                        tint = NovaVioletBright,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                            }
-                            DropdownMenu(
-                                expanded = showModeMenu,
-                                onDismissRequest = { showModeMenu = false },
-                                containerColor = NovaSurfaceElevated,
-                            ) {
-                                ReasoningMode.entries.forEach { mode ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                Text(
-                                                    text = mode.label,
-                                                    fontWeight = if (selectedMode == mode) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (selectedMode == mode) NovaVioletBright else NovaTextPrimary,
-                                                )
-                                                Text(
-                                                    text = "${mode.modelDisplayName} • ${mode.priorityFocus}",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = NovaCyanAccent,
-                                                )
-                                            }
-                                        },
-                                        onClick = {
-                                            showModeMenu = false
-                                            onSelectMode(mode)
-                                        },
-                                        modifier = Modifier.testTag("mode_chip_${mode.name.lowercase()}"),
-                                    )
-                                }
-                            }
-                        }
-
-                        Surface(
-                            onClick = onOpenPlanner,
-                            color = NovaSurfaceElevated,
-                            shape = RoundedCornerShape(99.dp),
-                            border = BorderStroke(1.dp, NovaOutline.copy(alpha = 0.7f)),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("engine_planner_tab"),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Architecture,
-                                    contentDescription = null,
-                                    tint = NovaCyanAccent,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = "Plan",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = NovaTextPrimary,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.width(8.dp))
-
-                    Surface(
-                        onClick = { if (canSend) onSend() },
-                        enabled = canSend || busy,
-                        color = if (canSend) NovaVioletPrimary else NovaSurfaceElevated,
-                        shape = CircleShape,
-                        border = if (canSend) BorderStroke(1.dp, NovaVioletBright.copy(alpha = 0.5f)) else null,
-                        modifier = Modifier
-                            .requiredSize(48.dp)
-                            .testTag("send_engine_prompt_button"),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            if (busy) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    color = NovaVioletBright,
-                                    strokeWidth = 2.dp,
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.Send,
-                                    contentDescription = "Send to NOVA Engine",
-                                    tint = if (canSend) NovaOnViolet else NovaTextSecondary,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private data class NovaStarterPrompt(
+private data class DirectivePreset(
+    val index: String,
+    val tag: String,
     val title: String,
-    val subtitle: String,
     val prompt: String,
-    val icon: ImageVector,
-    val tint: Color,
+    val accent: Color,
 )
 
 @Composable
-private fun NovaGreetingCanvas(
+private fun NovaMissionLaunchpad(
     activeProject: NovaProject?,
     selectedMode: ReasoningMode,
-    onQuickPrompt: (String) -> Unit,
-    onOpenPlanner: () -> Unit,
+    onSelectMode: (ReasoningMode) -> Unit,
+    onQuickDirective: (String) -> Unit,
+    onOpenBlueprint: () -> Unit,
 ) {
-    val starters = remember {
+    val directives = remember {
         listOf(
-            NovaStarterPrompt(
-                title = "Build a Mansion",
-                subtitle = "Plan & build in Studio",
+            DirectivePreset(
+                index = "01",
+                tag = "STUDIO",
+                title = "Architect & build a luxury mansion in Studio",
                 prompt = "Design a complete architectural prototype first, then build a beautiful luxury mansion with courtyard, warm lighting, interior rooms, and interactive doors in Roblox Studio.",
-                icon = Icons.Rounded.Home,
-                tint = NovaVioletBright,
+                accent = NovaVioletBright,
             ),
-            NovaStarterPrompt(
-                title = "Audit Operations",
-                subtitle = "Inspect MCP & Studio",
+            DirectivePreset(
+                index = "02",
+                tag = "MCP",
+                title = "Audit live MCP endpoints, queue & Studio bridge",
                 prompt = "Analyze all live connected MCP plugin operations, Roblox Studio status, queued actions, and execution routing.",
-                icon = Icons.Rounded.Psychology,
-                tint = NovaCyanAccent,
+                accent = NovaCyanAccent,
             ),
-            NovaStarterPrompt(
-                title = "RK4 Physics",
-                subtitle = "Orbital solver & tests",
+            DirectivePreset(
+                index = "03",
+                tag = "COMPUTE",
+                title = "Derive RK4 orbital integrator & energy invariants",
                 prompt = "Derive a 4th-order Runge-Kutta orbital integrator in Python and verify energy conservation invariants.",
-                icon = Icons.Rounded.Science,
-                tint = NovaLavenderGlow,
+                accent = NovaEmerald,
             ),
-            NovaStarterPrompt(
-                title = "Step Planner",
-                subtitle = "Multi-stage roadmap",
+            DirectivePreset(
+                index = "04",
+                tag = "PLAN",
+                title = "Open multi-stage Blueprint execution planner",
                 prompt = "",
-                icon = Icons.Rounded.Architecture,
-                tint = NovaEmerald,
+                accent = NovaAmber,
             ),
         )
     }
 
-    Box(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center,
+    val host = activeProject?.backendUrl
+        ?.removePrefix("https://")
+        ?.substringBefore("/")
+        ?.ifBlank { "STANDBY" } ?: "LOCAL"
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 760.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 760.dp)
-                .padding(top = 12.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+        // Live Telemetry Readout Bar
+        Surface(
+            color = NovaObsidian,
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(1.dp, NovaOutline),
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Surface(
-                    color = NovaVioletDeep.copy(alpha = 0.6f),
-                    shape = RoundedCornerShape(99.dp),
-                    border = BorderStroke(1.dp, NovaVioletBright.copy(alpha = 0.38f)),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        NovaSparkleEmblem(sizeDp = 20)
-                        Text(
-                            text = "NOVA AI • ${selectedMode.modelDisplayName}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = NovaVioletBright,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-                Text(
-                    text = "Hello, Engineer",
-                    style = MaterialTheme.typography.displaySmall.copy(
-                        brush = novaGeminiAuroraBrush(),
-                        fontWeight = FontWeight.Bold,
-                    ),
-                )
-                Text(
-                    text = "What are we architecting, scripting, or deploying today?",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = NovaTextSecondary,
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TelemetryDatum("ENGINE", selectedMode.modelDisplayName.uppercase(), NovaEmerald)
+                TelemetryDatum("MODE", selectedMode.shortLabel.uppercase(), NovaVioletBright)
+                TelemetryDatum("NODE", host.take(18).uppercase(), NovaCyanAccent)
                 if (activeProject != null) {
-                    val host = activeProject.backendUrl
-                        .removePrefix("https://")
-                        .substringBefore("/")
-                        .ifBlank { "Standby" }
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        NovaStatusBadge(
-                            label = activeProject.name.ifBlank { "Workspace" },
-                            dotColor = NovaCyanAccent,
-                        )
-                        NovaStatusBadge(
-                            label = host,
-                            dotColor = NovaEmerald,
-                        )
-                    }
+                    TelemetryDatum("SPACE", activeProject.name.take(14).uppercase(), NovaTextPrimary)
                 }
             }
+        }
 
-            // Crisp 2x2 starter grid (no clipped horizontal scrolling!)
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                starters.chunked(2).forEachIndexed { rowIdx, rowItems ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        rowItems.forEachIndexed { colIdx, item ->
-                            val idx = rowIdx * 2 + colIdx
-                            Surface(
-                                onClick = {
-                                    if (item.prompt.isBlank()) onOpenPlanner()
-                                    else onQuickPrompt(item.prompt)
-                                },
-                                color = NovaSurface,
-                                shape = RoundedCornerShape(22.dp),
-                                border = BorderStroke(1.dp, NovaOutlineSubtle),
+        // Direct 2×2 Engine Mode Matrix (no hidden dropdown!)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = "// SELECT REASONING CORE",
+                style = MaterialTheme.typography.labelSmall,
+                color = NovaCyanAccent,
+            )
+            ReasoningMode.entries.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    pair.forEach { mode ->
+                        val active = mode == selectedMode
+                        Surface(
+                            onClick = { onSelectMode(mode) },
+                            color = if (active) NovaVioletDeep else NovaSurface,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (active) NovaVioletPrimary else NovaOutlineSubtle,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("mode_chip_${mode.name.lowercase()}"),
+                        ) {
+                            Row(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(126.dp)
-                                    .testTag("starter_prompt_$idx"),
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Min),
                             ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(3.dp)
+                                        .fillMaxHeight()
+                                        .background(if (active) NovaCyanAccent else NovaOutlineSubtle),
+                                )
                                 Column(
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(14.dp),
-                                    verticalArrangement = Arrangement.SpaceBetween,
+                                        .weight(1f)
+                                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
-                                    Surface(
-                                        color = item.tint.copy(alpha = 0.14f),
-                                        shape = RoundedCornerShape(12.dp),
-                                        border = BorderStroke(1.dp, item.tint.copy(alpha = 0.3f)),
-                                        modifier = Modifier.size(36.dp),
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = item.icon,
-                                                contentDescription = null,
-                                                tint = item.tint,
-                                                modifier = Modifier.size(19.dp),
+                                        Text(
+                                            text = mode.shortLabel.uppercase(),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = if (active) NovaTextPrimary else NovaTextSecondary,
+                                            maxLines = 1,
+                                        )
+                                        if (active) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(6.dp)
+                                                    .background(NovaEmerald, RoundedCornerShape(1.5.dp)),
                                             )
                                         }
                                     }
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = item.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = NovaTextPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = item.subtitle,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = NovaTextSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
+                                    Text(
+                                        text = mode.priorityFocus,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (active) NovaCyanAccent else NovaTextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Numbered Command Directive Queue (zero Claude rounded cards!)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = "// QUICK DIRECTIVES",
+                style = MaterialTheme.typography.labelSmall,
+                color = NovaCyanAccent,
+            )
+            directives.forEachIndexed { idx, preset ->
+                Surface(
+                    onClick = {
+                        if (preset.prompt.isBlank()) onOpenBlueprint()
+                        else onQuickDirective(preset.prompt)
+                    },
+                    color = NovaSurface,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, NovaOutlineSubtle),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("starter_prompt_$idx"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .fillMaxHeight()
+                                .background(preset.accent),
+                        )
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = preset.index,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = preset.accent,
+                            )
+                            Surface(
+                                color = preset.accent.copy(alpha = 0.12f),
+                                shape = RoundedCornerShape(4.dp),
+                                border = BorderStroke(1.dp, preset.accent.copy(alpha = 0.3f)),
+                            ) {
+                                Text(
+                                    text = preset.tag,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = preset.accent,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                            Text(
+                                text = preset.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = NovaTextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = NovaTextSecondary,
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
                     }
                 }
@@ -903,7 +674,35 @@ private fun NovaGreetingCanvas(
 }
 
 @Composable
-private fun NovaMessageTurn(message: NovaMessage) {
+private fun TelemetryDatum(label: String, value: String, accent: Color) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(5.dp)
+                .background(accent, RoundedCornerShape(1.dp)),
+        )
+        Text(
+            text = "$label:",
+            style = MaterialTheme.typography.labelSmall,
+            color = NovaTextSecondary,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelSmall,
+            color = NovaTextPrimary,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+/**
+ * Structured Engineering Log Entry — NO chat bubbles!
+ */
+@Composable
+private fun NovaConsoleLogEntry(message: NovaMessage) {
     val isUser = message.role == "USER"
     val clipboard = LocalClipboardManager.current
     var copied by remember(message.id) { mutableStateOf(false) }
@@ -915,179 +714,388 @@ private fun NovaMessageTurn(message: NovaMessage) {
         }
     }
 
-    Box(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center,
+    val accent = if (isUser) NovaCyanAccent else NovaVioletPrimary
+    val container = if (isUser) NovaObsidian else NovaSurface
+
+    NovaDeckPanel(
+        accentColor = accent,
+        containerColor = container,
+        borderColor = if (isUser) NovaCyanAccent.copy(alpha = 0.3f) else NovaOutline,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = if (isUser) "INPUT // OPERATOR" else "OUTPUT // NOVA",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isUser) NovaCyanAccent else NovaVioletBright,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (!isUser) {
+                    Surface(
+                        color = NovaVioletDeep,
+                        shape = RoundedCornerShape(4.dp),
+                    ) {
+                        Text(
+                            text = ReasoningMode.safeValueOf(message.mode).shortLabel.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NovaVioletBright,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+            }
+
+            if (!isUser) {
+                Surface(
+                    onClick = {
+                        runCatching { clipboard.setText(AnnotatedString(message.content)) }
+                            .onSuccess { copied = true }
+                    },
+                    color = if (copied) NovaEmerald.copy(alpha = 0.14f) else NovaSurfaceElevated,
+                    shape = RoundedCornerShape(4.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (copied) NovaEmerald.copy(alpha = 0.5f) else NovaOutlineSubtle,
+                    ),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("copy_reply_${message.id}"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                            contentDescription = if (copied) "Copied" else "Copy output",
+                            tint = if (copied) NovaEmerald else NovaTextSecondary,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Text(
+                            text = if (copied) "COPIED" else "COPY",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (copied) NovaEmerald else NovaTextSecondary,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (isUser) {
+            Text(
+                text = message.content,
+                style = MaterialTheme.typography.bodyLarge,
+                color = NovaTextPrimary,
+            )
+        } else {
+            NovaRichMarkdownContent(content = message.content)
+            if (message.codeSnippet.isNotBlank() && !message.content.contains("```")) {
+                NovaCodeViewer(
+                    title = "Artifact",
+                    language = message.codeLanguage.ifBlank { "code" },
+                    code = message.codeSnippet,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NovaTransmittingEntry(
+    text: String,
+    isThinkingOnly: Boolean,
+) {
+    val transition = rememberInfiniteTransition(label = "nova_scan")
+    val barFraction by transition.animateFloat(
+        initialValue = 0.15f,
+        targetValue = 0.92f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "scan_fraction",
+    )
+
+    NovaDeckPanel(
+        accentColor = NovaCyanAccent,
+        containerColor = NovaSurface,
+        borderColor = NovaCyanAccent.copy(alpha = 0.45f),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = if (isThinkingOnly) "STATUS // REASONING" else "STATUS // STREAMING",
+                style = MaterialTheme.typography.labelSmall,
+                color = NovaCyanAccent,
+            )
+            Text(
+                text = "ACTIVE",
+                style = MaterialTheme.typography.labelSmall,
+                color = NovaEmerald,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(NovaOutlineSubtle),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(barFraction)
+                    .height(2.dp)
+                    .background(NovaCyanAccent),
+            )
+        }
+        if (isThinkingOnly) {
+            Text(text = text, style = MaterialTheme.typography.bodyMedium, color = NovaTextSecondary)
+        } else {
+            NovaRichMarkdownContent(content = text)
+        }
+    }
+}
+
+/**
+ * Edge-to-edge Docked Command Input — replaces Claude's floating pill composer!
+ */
+@Composable
+private fun NovaDockedCommandBar(
+    promptText: String,
+    selectedMode: ReasoningMode,
+    attachedBitmap: Bitmap?,
+    streamState: EngineStreamState,
+    onPromptChange: (String) -> Unit,
+    onSelectMode: (ReasoningMode) -> Unit,
+    onOpenBlueprint: () -> Unit,
+    onAttachImage: () -> Unit,
+    onClearImage: () -> Unit,
+    onSend: () -> Unit,
+) {
+    var showModeMenu by remember { mutableStateOf(false) }
+    val busy = streamState is EngineStreamState.Thinking || streamState is EngineStreamState.Streaming
+    val canSend = !busy && promptText.isNotBlank()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(NovaObsidian),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 760.dp),
-        ) {
-            if (isUser) {
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.CenterEnd,
+                .height(1.dp)
+                .background(if (canSend) NovaCyanAccent.copy(alpha = 0.7f) else NovaOutline),
+        )
+
+        if (attachedBitmap != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(NovaSurface)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Image(
+                    bitmap = attachedBitmap.asImageBitmap(),
+                    contentDescription = "Attached image",
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                    contentScale = ContentScale.Crop,
+                )
+                Text(
+                    text = "VISUAL CONTEXT ATTACHED",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NovaCyanAccent,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = onClearImage,
+                    modifier = Modifier.minimumInteractiveComponentSize(),
                 ) {
-                    Surface(
-                        modifier = Modifier.widthIn(max = 330.dp),
-                        color = NovaVioletDeep.copy(alpha = 0.85f),
-                        border = BorderStroke(1.dp, NovaVioletBright.copy(alpha = 0.35f)),
-                        shape = RoundedCornerShape(
-                            topStart = 22.dp,
-                            topEnd = 22.dp,
-                            bottomStart = 22.dp,
-                            bottomEnd = 6.dp,
-                        ),
-                    ) {
-                        Text(
-                            text = message.content,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = NovaTextPrimary,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        )
-                    }
-                }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    NovaSparkleEmblem(sizeDp = 30)
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = "NOVA",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = NovaVioletBright,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Surface(
-                                color = NovaSurfaceElevated,
-                                shape = RoundedCornerShape(99.dp),
-                                border = BorderStroke(1.dp, NovaOutlineSubtle),
-                            ) {
-                                Text(
-                                    text = ReasoningMode.safeValueOf(message.mode).shortLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = NovaCyanAccent,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                )
-                            }
-                        }
-
-                        NovaRichMarkdownContent(content = message.content)
-
-                        if (message.codeSnippet.isNotBlank() && !message.content.contains("```")) {
-                            NovaCodeViewer(
-                                title = "Generated Artifact",
-                                language = message.codeLanguage.ifBlank { "code" },
-                                code = message.codeSnippet,
-                            )
-                        }
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            IconButton(
-                                onClick = {
-                                    runCatching { clipboard.setText(AnnotatedString(message.content)) }
-                                        .onSuccess { copied = true }
-                                },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("copy_reply_${message.id}"),
-                            ) {
-                                Icon(
-                                    imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                                    contentDescription = if (copied) "Copied NOVA reply" else "Copy NOVA reply",
-                                    tint = if (copied) NovaEmerald else NovaTextSecondary,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                            Text(
-                                text = if (copied) "Copied" else "Copy reply",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (copied) NovaEmerald else NovaTextSecondary,
-                            )
-                        }
-                    }
+                    Icon(Icons.Rounded.Close, contentDescription = "Remove image", tint = NovaTextSecondary)
                 }
             }
+            HorizontalDivider(color = NovaOutlineSubtle)
         }
-    }
-}
 
-@Composable
-private fun NovaStreamingTurn(
-    text: String,
-    isThinkingOnly: Boolean,
-) {
-    val transition = rememberInfiniteTransition(label = "nova_pulse")
-    val pulseAlpha by transition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(750),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "pulse_alpha",
-    )
-
-    Box(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center,
-    ) {
+        // Utility toolbar strip above input
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 760.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.Top,
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            NovaSparkleEmblem(sizeDp = 30, modifier = Modifier.alpha(pulseAlpha))
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            Surface(
+                onClick = onAttachImage,
+                color = NovaSurface,
+                shape = RoundedCornerShape(5.dp),
+                border = BorderStroke(1.dp, NovaOutlineSubtle),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("attach_image_button"),
             ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = "Attach image", tint = NovaCyanAccent, modifier = Modifier.size(14.dp))
+                    Text("IMG", style = MaterialTheme.typography.labelSmall, color = NovaTextPrimary)
+                }
+            }
+
+            Box {
                 Surface(
-                    color = NovaVioletDeep.copy(alpha = 0.6f),
-                    shape = RoundedCornerShape(99.dp),
-                    border = BorderStroke(1.dp, NovaVioletBright.copy(alpha = 0.4f)),
+                    onClick = { showModeMenu = true },
+                    color = NovaVioletDeep,
+                    shape = RoundedCornerShape(5.dp),
+                    border = BorderStroke(1.dp, NovaVioletPrimary.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("composer_mode_selector"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(13.dp),
-                            color = NovaVioletBright,
-                            strokeWidth = 2.dp,
-                        )
-                        Text(
-                            text = if (isThinkingOnly) "NOVA • Reasoning" else "NOVA • Streaming response",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = NovaVioletBright,
+                        Icon(Icons.Rounded.Tune, contentDescription = "Switch mode", tint = NovaVioletBright, modifier = Modifier.size(14.dp))
+                        Text(selectedMode.shortLabel.uppercase(), style = MaterialTheme.typography.labelSmall, color = NovaTextPrimary)
+                    }
+                }
+                DropdownMenu(
+                    expanded = showModeMenu,
+                    onDismissRequest = { showModeMenu = false },
+                    containerColor = NovaSurfaceElevated,
+                ) {
+                    ReasoningMode.entries.forEach { mode ->
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(
+                                        text = mode.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (selectedMode == mode) NovaCyanAccent else NovaTextPrimary,
+                                    )
+                                    Text(
+                                        text = "${mode.modelDisplayName} · ${mode.priorityFocus}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = NovaTextSecondary,
+                                    )
+                                }
+                            },
+                            onClick = {
+                                showModeMenu = false
+                                onSelectMode(mode)
+                            },
                         )
                     }
                 }
-                if (isThinkingOnly) {
+            }
+
+            Surface(
+                onClick = onOpenBlueprint,
+                color = NovaSurface,
+                shape = RoundedCornerShape(5.dp),
+                border = BorderStroke(1.dp, NovaOutlineSubtle),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("engine_planner_tab"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(Icons.Rounded.Architecture, contentDescription = "Open Blueprint Planner", tint = NovaEmerald, modifier = Modifier.size(14.dp))
+                    Text("BLUEPRINT", style = MaterialTheme.typography.labelSmall, color = NovaTextPrimary)
+                }
+            }
+        }
+
+        // Terminal-style prompt line + square RUN button
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 10.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = ">",
+                style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
+                color = if (canSend) NovaCyanAccent else NovaVioletBright,
+                modifier = Modifier.padding(bottom = 14.dp),
+            )
+            TextField(
+                value = promptText,
+                onValueChange = onPromptChange,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("engine_prompt_input"),
+                placeholder = {
                     Text(
-                        text = text,
+                        text = "Issue directive to NOVA...",
                         style = MaterialTheme.typography.bodyLarge,
                         color = NovaTextSecondary,
                     )
-                } else {
-                    NovaRichMarkdownContent(content = text)
+                },
+                maxLines = 4,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    disabledContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent,
+                    focusedTextColor = NovaTextPrimary,
+                    unfocusedTextColor = NovaTextPrimary,
+                    cursorColor = NovaCyanAccent,
+                ),
+            )
+            Surface(
+                onClick = { if (canSend) onSend() },
+                enabled = canSend || busy,
+                color = if (canSend) NovaVioletPrimary else NovaSurfaceElevated,
+                shape = RoundedCornerShape(6.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (canSend) NovaCyanAccent.copy(alpha = 0.65f) else NovaOutlineSubtle,
+                ),
+                modifier = Modifier
+                    .height(48.dp)
+                    .width(74.dp)
+                    .testTag("send_engine_prompt_button"),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (busy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = NovaCyanAccent,
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Text(
+                            text = "RUN",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (canSend) NovaOnViolet else NovaTextSecondary,
+                        )
+                    }
                 }
             }
         }
@@ -1095,12 +1103,11 @@ private fun NovaStreamingTurn(
 }
 
 @Composable
-private fun AutonomousPlannerBody(
+private fun BlueprintPlannerDeck(
     modifier: Modifier,
     goalText: String,
     targetHint: String,
     planState: PlanUiState,
-    onBackToChat: () -> Unit,
     onGoalChange: (String) -> Unit,
     onTargetChange: (String) -> Unit,
     onGenerate: () -> Unit,
@@ -1110,172 +1117,108 @@ private fun AutonomousPlannerBody(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Surface(
-                    onClick = onBackToChat,
-                    color = NovaSurface,
-                    shape = RoundedCornerShape(99.dp),
-                    border = BorderStroke(1.dp, NovaOutline),
+            NovaDeckPanel(accentColor = NovaCyanAccent, borderColor = NovaOutline) {
+                Text(
+                    text = "// EXECUTION BLUEPRINT SYNTHESIZER",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NovaCyanAccent,
+                )
+                Text(
+                    text = "Compile objectives into sequenced Studio operations, MCP calls, and verification gates.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NovaTextSecondary,
+                )
+                Row(
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("engine_chat_tab"),
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back to NOVA Chat",
-                            modifier = Modifier.size(18.dp),
+                    targets.forEach { target ->
+                        FilterChip(
+                            selected = targetHint == target,
+                            onClick = { onTargetChange(target) },
+                            label = { Text(target.replace("_", " "), style = MaterialTheme.typography.labelSmall) },
+                            shape = RoundedCornerShape(5.dp),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = NovaVioletDeep,
+                                selectedLabelColor = NovaCyanAccent,
+                            ),
+                            modifier = Modifier.testTag("plan_target_$target"),
                         )
-                        Text("Chat", style = MaterialTheme.typography.labelLarge)
                     }
                 }
-                Column {
-                    Text(
-                        text = "Autonomous Planner",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = NovaTextPrimary,
-                    )
-                    Text(
-                        text = "Multi-step execution roadmap",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = NovaTextSecondary,
-                    )
-                }
-            }
-        }
 
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = NovaSurface),
-                border = BorderStroke(1.dp, NovaOutline),
-                shape = RoundedCornerShape(22.dp),
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                OutlinedTextField(
+                    value = goalText,
+                    onValueChange = onGoalChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("autonomous_goal_input"),
+                    label = { Text("Objective") },
+                    placeholder = { Text("e.g., Island with guardian, perimeter walls, egg spawns & shop.") },
+                    minLines = 2,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(6.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = NovaCyanAccent,
+                        unfocusedBorderColor = NovaOutline,
+                        focusedContainerColor = NovaObsidian,
+                        unfocusedContainerColor = NovaObsidian,
+                    ),
+                )
+
+                Button(
+                    onClick = onGenerate,
+                    enabled = planState !is PlanUiState.Loading && goalText.isNotBlank(),
+                    shape = RoundedCornerShape(6.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NovaVioletPrimary,
+                        contentColor = NovaOnViolet,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("generate_plan_button"),
                 ) {
-                    Text(
-                        text = "Decompose goals into dimensions, Luau/code scripts, and verifiable execution steps.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = NovaTextSecondary,
-                    )
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        targets.forEach { target ->
-                            FilterChip(
-                                selected = targetHint == target,
-                                onClick = { onTargetChange(target) },
-                                label = { Text(target.replace("_", " ")) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = NovaVioletDeep,
-                                    selectedLabelColor = NovaVioletBright,
-                                ),
-                                modifier = Modifier.testTag("plan_target_$target"),
-                            )
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = goalText,
-                        onValueChange = onGoalChange,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("autonomous_goal_input"),
-                        label = { Text("Engineering Goal") },
-                        placeholder = {
-                            Text("e.g., Create an island with a guardian, walls, egg spawn system, and shop.")
-                        },
-                        minLines = 2,
-                        maxLines = 4,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = NovaVioletBright,
-                            unfocusedBorderColor = NovaOutline,
-                            focusedContainerColor = NovaObsidian,
-                            unfocusedContainerColor = NovaObsidian,
-                        ),
-                    )
-
-                    Button(
-                        onClick = onGenerate,
-                        enabled = planState !is PlanUiState.Loading && goalText.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = NovaVioletPrimary,
-                            contentColor = NovaOnViolet,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("generate_plan_button"),
-                        shape = RoundedCornerShape(99.dp),
-                    ) {
-                        if (planState is PlanUiState.Loading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                color = NovaOnViolet,
-                                strokeWidth = 2.dp,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text("Synthesizing Plan...")
-                        } else {
-                            Icon(Icons.Rounded.RocketLaunch, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Generate Executable Plan", fontWeight = FontWeight.Bold)
-                        }
+                    if (planState is PlanUiState.Loading) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = NovaOnViolet, strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("COMPILING BLUEPRINT...", style = MaterialTheme.typography.labelLarge)
+                    } else {
+                        Icon(Icons.Rounded.RocketLaunch, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("COMPILE BLUEPRINT", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
         }
 
         when (planState) {
-            is PlanUiState.Error -> {
-                item {
-                    NovaErrorBanner(message = planState.message)
-                }
-            }
+            is PlanUiState.Error -> item { NovaErrorBanner(message = planState.message) }
             is PlanUiState.Ready -> {
                 val plan = planState.plan
                 item {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = NovaSurfaceElevated),
-                        border = BorderStroke(1.dp, NovaVioletBright.copy(alpha = 0.45f)),
-                        shape = RoundedCornerShape(20.dp),
+                    NovaDeckPanel(
+                        accentColor = NovaEmerald,
+                        containerColor = NovaSurfaceElevated,
+                        borderColor = NovaEmerald.copy(alpha = 0.45f),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
+                        Text("// ACTIVE PLAN", style = MaterialTheme.typography.labelSmall, color = NovaEmerald)
+                        Text(plan.goal, style = MaterialTheme.typography.titleMedium, color = NovaTextPrimary)
+                        if (plan.reasoningSummary.isNotBlank()) {
+                            Text(plan.reasoningSummary, style = MaterialTheme.typography.bodySmall, color = NovaTextSecondary)
+                        }
+                        if (plan.architectureNotes.isNotBlank()) {
                             Text(
-                                text = plan.goal,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = NovaVioletBright,
+                                text = "ARCH: ${plan.architectureNotes}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NovaCyanAccent,
                             )
-                            if (plan.reasoningSummary.isNotBlank()) {
-                                Text(plan.reasoningSummary, style = MaterialTheme.typography.bodyMedium)
-                            }
-                            if (plan.architectureNotes.isNotBlank()) {
-                                Text(
-                                    text = "Architecture: ${plan.architectureNotes}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = NovaCyanAccent,
-                                )
-                            }
                         }
                     }
                 }
@@ -1283,95 +1226,67 @@ private fun AutonomousPlannerBody(
                 items(plan.steps, key = { it.stepNumber }) { step ->
                     val routeDecision = remember(step) { NovaExecutionRouter.routeStep(step) }
                     val isStudioPlugin = routeDecision.channel == ExecutionChannel.STUDIO_PLUGIN
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = NovaSurface),
-                        border = BorderStroke(1.dp, NovaOutlineSubtle),
-                        shape = RoundedCornerShape(20.dp),
+                    NovaDeckPanel(
+                        accentColor = if (step.requiresConfirmation) NovaRoseError else if (isStudioPlugin) NovaVioletPrimary else NovaCyanAccent,
+                        borderColor = NovaOutline,
                     ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Surface(
-                                    color = NovaVioletDeep,
-                                    shape = CircleShape,
-                                    modifier = Modifier.size(30.dp),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = step.stepNumber.toString(),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = NovaVioletBright,
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = step.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                NovaStatusBadge(
-                                    label = step.actionType,
-                                    dotColor = if (step.requiresConfirmation) NovaRoseError else NovaCyanAccent,
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                NovaStatusBadge(
-                                    label = routeDecision.channel.label,
-                                    dotColor = if (isStudioPlugin) NovaCyanAccent else NovaEmerald,
-                                )
-                                Text(
-                                    text = step.targetPath,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = NovaTextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
                             Text(
-                                text = routeDecision.rationale,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = NovaTextSecondary,
+                                text = "STEP ${step.stepNumber.toString().padStart(2, '0')} // ${step.title.uppercase()}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = NovaTextPrimary,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            if (step.payloadPreview.isNotBlank()) {
-                                NovaCodeViewer(
-                                    title = "Operation Payload",
-                                    language = if (step.actionType.contains("script")) "luau" else "json",
-                                    code = step.payloadPreview,
-                                    copyTag = "copy_step_${step.stepNumber}",
-                                )
-                            }
+                            NovaStatusBadge(
+                                label = if (isStudioPlugin) "STUDIO" else "MCP",
+                                dotColor = if (isStudioPlugin) NovaVioletBright else NovaEmerald,
+                            )
+                        }
+                        Text(
+                            text = "${step.actionType} → ${step.targetPath}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NovaCyanAccent,
+                        )
+                        Text(
+                            text = routeDecision.rationale,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NovaTextSecondary,
+                        )
+                        if (step.payloadPreview.isNotBlank()) {
+                            NovaCodeViewer(
+                                title = "Payload",
+                                language = if (step.actionType.contains("script")) "luau" else "json",
+                                code = step.payloadPreview,
+                                copyTag = "copy_step_${step.stepNumber}",
+                            )
+                        }
+                        Text(
+                            text = "CHECK: ${step.verificationCheck}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NovaEmerald,
+                        )
+                        OutlinedButton(
+                            onClick = { onDispatchStep(step) },
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, NovaCyanAccent.copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("dispatch_step_${step.stepNumber}"),
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = NovaCyanAccent, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
                             Text(
-                                text = "Verify: ${step.verificationCheck}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = NovaEmerald,
+                                text = if (isStudioPlugin) "EXECUTE ON STUDIO" else "DISPATCH VIA MCP",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = NovaTextPrimary,
                             )
-                            OutlinedButton(
-                                onClick = { onDispatchStep(step) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("dispatch_step_${step.stepNumber}"),
-                                shape = RoundedCornerShape(99.dp),
-                                border = BorderStroke(1.dp, NovaVioletBright.copy(alpha = 0.5f)),
-                            ) {
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = NovaVioletBright)
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = if (isStudioPlugin) "Execute via Studio Plugin" else "Dispatch via NOVA MCP",
-                                    color = NovaTextPrimary,
-                                )
-                            }
                         }
                     }
                 }
@@ -1424,6 +1339,7 @@ fun AppCheckRecoveryDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = NovaSurface,
+        shape = RoundedCornerShape(12.dp),
         titleContentColor = NovaTextPrimary,
         textContentColor = NovaTextSecondary,
         title = {
@@ -1431,8 +1347,8 @@ fun AppCheckRecoveryDialog(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(Icons.Rounded.Security, contentDescription = null, tint = NovaVioletBright)
-                Text("Firebase App Check", style = MaterialTheme.typography.titleLarge)
+                Icon(Icons.Rounded.Security, contentDescription = null, tint = NovaCyanAccent)
+                Text("APP CHECK TELEMETRY", style = MaterialTheme.typography.titleMedium)
             }
         },
         text = {
@@ -1441,14 +1357,14 @@ fun AppCheckRecoveryDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 NovaStatusBadge(
-                    label = "${diagnostics.mode} • ${if (diagnostics.tokenReady) "Verified" else "Needs Attestation"}",
+                    label = "${diagnostics.mode} · ${if (diagnostics.tokenReady) "VERIFIED" else "PENDING"}",
                     dotColor = if (diagnostics.tokenReady) NovaEmerald else NovaAmber,
                 )
 
                 if (diagnostics.detail.isNotBlank()) {
                     Surface(
                         color = NovaObsidian,
-                        shape = MaterialTheme.shapes.small,
+                        shape = RoundedCornerShape(6.dp),
                         border = BorderStroke(1.dp, NovaOutline),
                     ) {
                         Text(
@@ -1460,19 +1376,10 @@ fun AppCheckRecoveryDialog(
                     }
                 }
 
-                Text(
-                    text = if (diagnostics.tokenReady) {
-                        "Firebase App Check debug attestation is verified and ready on launch."
-                    } else {
-                        "NOVA AI automatically creates and activates a persistent Device Debug Token on launch. Register the token below once in Firebase Console → App Check → Apps → NOVA AI → Manage debug tokens."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                )
-
                 if (diagnostics.deviceDebugToken.isNotBlank()) {
                     Surface(
                         color = NovaObsidian,
-                        shape = MaterialTheme.shapes.small,
+                        shape = RoundedCornerShape(6.dp),
                         border = BorderStroke(1.dp, NovaCyanAccent.copy(alpha = 0.45f)),
                     ) {
                         Row(
@@ -1483,11 +1390,7 @@ fun AppCheckRecoveryDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Device Debug Token",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = NovaCyanAccent,
-                                )
+                                Text("DEVICE DEBUG TOKEN", style = MaterialTheme.typography.labelSmall, color = NovaCyanAccent)
                                 Text(
                                     text = diagnostics.deviceDebugToken,
                                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
@@ -1516,26 +1419,25 @@ fun AppCheckRecoveryDialog(
 
                 OutlinedButton(
                     onClick = onGenerateDeviceDebugToken,
+                    shape = RoundedCornerShape(6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
                         .testTag("generate_device_debug_token_button"),
                 ) {
                     Text(
-                        if (diagnostics.deviceDebugToken.isBlank()) {
-                            "Enable & Generate Device Debug Token"
-                        } else {
-                            "Re-verify Device Debug Token"
-                        }
+                        if (diagnostics.deviceDebugToken.isBlank()) "ENABLE DEVICE DEBUG TOKEN" else "RE-VERIFY DEBUG TOKEN",
+                        style = MaterialTheme.typography.labelLarge,
                     )
                 }
 
                 OutlinedTextField(
                     value = tokenInput,
                     onValueChange = { tokenInput = it },
-                    label = { Text("Or paste Firebase Console debug token") },
+                    label = { Text("Custom Debug Token") },
                     placeholder = { Text("xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx") },
                     singleLine = true,
+                    shape = RoundedCornerShape(6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("custom_debug_token_input"),
@@ -1548,43 +1450,36 @@ fun AppCheckRecoveryDialog(
                 Button(
                     onClick = { onApplyDebugToken(tokenInput) },
                     enabled = tokenInput.trim().length >= 8,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = NovaVioletPrimary,
-                        contentColor = NovaOnViolet,
-                    ),
+                    shape = RoundedCornerShape(6.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = NovaVioletPrimary, contentColor = NovaOnViolet),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
                         .testTag("apply_custom_debug_token_button"),
                 ) {
-                    Text("Apply & Verify Token")
+                    Text("APPLY & VERIFY", style = MaterialTheme.typography.labelLarge)
                 }
 
                 OutlinedButton(
                     onClick = onSwitchToRecaptcha,
+                    shape = RoundedCornerShape(6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
                         .testTag("switch_recaptcha_mode_button"),
                 ) {
-                    Text("Test reCAPTCHA Enterprise")
+                    Text("TEST RECAPTCHA ENTERPRISE", style = MaterialTheme.typography.labelSmall)
                 }
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = onRefresh,
-                modifier = Modifier.minimumInteractiveComponentSize(),
-            ) {
-                Text("Refresh Status", color = NovaVioletBright)
+            TextButton(onClick = onRefresh, modifier = Modifier.minimumInteractiveComponentSize()) {
+                Text("REFRESH", style = MaterialTheme.typography.labelLarge, color = NovaCyanAccent)
             }
         },
         dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.minimumInteractiveComponentSize(),
-            ) {
-                Text("Close")
+            TextButton(onClick = onDismiss, modifier = Modifier.minimumInteractiveComponentSize()) {
+                Text("CLOSE", style = MaterialTheme.typography.labelLarge, color = NovaTextSecondary)
             }
         },
     )

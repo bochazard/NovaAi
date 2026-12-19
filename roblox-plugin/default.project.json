@@ -1,0 +1,9 @@
+{
+  "name": "NOVA_CONNECT",
+  "tree": {
+    "$className": "Folder",
+    "NOVA_CONNECT": {
+      "$path": "src"
+    }
+  }
+}

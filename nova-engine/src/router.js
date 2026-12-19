@@ -1,4 +1,4 @@
-import { sanitizeText } from "./security.js";
+import { ALLOWED_STUDIO_ACTIONS, sanitizeText } from "./security.js";
 
 export const MODEL_ROUTING_TABLE = Object.freeze({
   ARCHITECT: {
@@ -82,21 +82,13 @@ export function routeRequest({ prompt = "", requestedMode = "", targetPlatform =
 
   const isStudioTarget =
     normalizedPlatform === "ROBLOX_STUDIO" ||
-    normalizedAction === "create_or_update_script" ||
-    normalizedAction === "create_instance" ||
-    normalizedAction === "set_properties" ||
-    normalizedAction === "delete_instance" ||
+    ALLOWED_STUDIO_ACTIONS.has(normalizedAction) ||
     (studioScore >= 2 && mcpScore === 0);
 
   if (isStudioTarget) {
     channel = "STUDIO_PLUGIN";
     mcpToolName = "";
-    resolvedAction = [
-      "create_or_update_script",
-      "create_instance",
-      "set_properties",
-      "delete_instance",
-    ].includes(normalizedAction)
+    resolvedAction = ALLOWED_STUDIO_ACTIONS.has(normalizedAction)
       ? normalizedAction
       : lower.includes("script") || lower.includes("luau")
         ? "create_or_update_script"

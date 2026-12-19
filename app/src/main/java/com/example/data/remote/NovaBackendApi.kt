@@ -59,7 +59,8 @@ object NovaSecurityGuard {
     )
 
     private val PRIVATE_HOST_REGEX = Regex(
-        "^(localhost|127\\.|10\\.|192\\.168\\.|172\\.(1[6-9]|2\\d|3[0-1])\\.|169\\.254\\.|0\\.0\\.0\\.0)"
+        "^(localhost|127\\.|10\\.|192\\.168\\.|172\\.(1[6-9]|2\\d|3[0-1])\\.|169\\.254\\.|0\\.|::1?$|f[cd][0-9a-f]{2}:|fe[89ab][0-9a-f]:|::ffff:127\\.)",
+        RegexOption.IGNORE_CASE,
     )
 
     fun validateBackendUrl(rawUrl: String): String {
@@ -69,7 +70,7 @@ object NovaSecurityGuard {
         require(uri.scheme.equals("https", ignoreCase = true)) {
             "NOVA backend URL must use HTTPS."
         }
-        val host = uri.host.orEmpty().lowercase()
+        val host = uri.host.orEmpty().lowercase().trim('[', ']').trimEnd('.')
         require(host.isNotBlank() && !PRIVATE_HOST_REGEX.containsMatchIn(host)) {
             "Private or loopback backend hosts are not permitted."
         }
@@ -797,9 +798,23 @@ class NovaBackendRepository {
         val ROBLOX_USERNAME_REGEX = Regex("^[A-Za-z0-9_]{3,20}$")
         val ALLOWED_STUDIO_ACTIONS = setOf(
             "create_or_update_script",
+            "read_script_source",
+            "patch_script",
             "create_instance",
-            "set_properties",
+            "clone_instance",
+            "reparent_instance",
+            "rename_instance",
             "delete_instance",
+            "inspect_instance",
+            "list_children",
+            "set_properties",
+            "get_properties",
+            "set_attribute",
+            "get_attributes",
+            "delete_attribute",
+            "add_tag",
+            "remove_tag",
+            "batch_operations",
         )
     }
 }

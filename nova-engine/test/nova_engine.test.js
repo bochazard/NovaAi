@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { LongContextMemoryManager } from "../src/memory.js";
+import { LongContextMemoryManager, estimateTokens } from "../src/memory.js";
 import { buildExecutionPlan } from "../src/planner.js";
 import { routeRequest } from "../src/router.js";
 import { redactSensitiveData, validateExternalHttpsUrl, verifyBearerToken } from "../src/security.js";
@@ -52,6 +52,14 @@ test("central router enforces Studio vs MCP channel isolation on gemini-helium",
   assert.equal(math.mode, "DEEP_REASONING");
   assert.equal(math.modelId, "gemini-helium");
   assert.equal(math.thinkingLevel, "LOW");
+
+  const patchRoute = routeRequest({ prompt: "Update helper", actionType: "patch_script" });
+  assert.equal(patchRoute.channel, "STUDIO_PLUGIN");
+  assert.equal(patchRoute.resolvedAction, "patch_script");
+
+  const inspectRoute = routeRequest({ prompt: "Check tree", actionType: "inspect_instance" });
+  assert.equal(inspectRoute.channel, "STUDIO_PLUGIN");
+  assert.equal(inspectRoute.resolvedAction, "inspect_instance");
 });
 
 test("execution planner emits ordered Studio steps and gates destructive deletion", () => {
@@ -89,8 +97,11 @@ test("long-context memory compacts older turns into rolling summary and retrieve
   assert.ok(summary.compactedCount > 0, "Expected automatic rolling compaction");
   assert.ok(summary.rollingSummary.length > 0, "Expected non-empty rolling summary");
 
+  assert.equal(memory.appendMessage("proj-alpha", { role: "USER", content: "   " }), null);
+
   const window = memory.buildContextWindow("proj-alpha", "dragon eggs RemoteEvent");
   assert.ok(window.estimatedTokens <= window.tokenBudget);
+  assert.ok(window.sections.every((s) => estimateTokens(s.content) <= window.tokenBudget));
   assert.ok(window.promptBlock.includes("ChangeHistoryService"));
   assert.ok(window.promptBlock.includes("ROLLING_MEMORY_SUMMARY"));
 });
@@ -103,6 +114,10 @@ test("security helpers verify tokens, block private URLs, and redact sensitive k
   assert.equal(validateExternalHttpsUrl("https://api.example.com/v1"), "https://api.example.com/v1");
   assert.throws(() => validateExternalHttpsUrl("http://api.example.com"));
   assert.throws(() => validateExternalHttpsUrl("https://127.0.0.1/internal"));
+  assert.throws(() => validateExternalHttpsUrl("https://localhost./internal"));
+  assert.throws(() => validateExternalHttpsUrl("https://[::1]/internal"));
+  assert.throws(() => validateExternalHttpsUrl("https://[fd00::1]/internal"));
+  assert.throws(() => validateExternalHttpsUrl("https://[fe80::1]/internal"));
   assert.throws(() => validateExternalHttpsUrl("https://user:pass@api.example.com"));
 
   const redacted = redactSensitiveData({ ok: true, apiKey: "abc", nested: { sessionToken: "xyz", status: "ok" } });
@@ -244,4 +259,29 @@ test("HTTP API serves manifest, enforces auth, handles Studio queue lifecycle, M
   const memJson = await memRes.json();
   assert.ok(memJson.memory.messageCount >= 2);
   assert.ok(memJson.retrievedWindow.promptBlock.includes("violet"));
+
+  // v2.0.0 Studio manipulation actions: patch_script & batch_operations
+  assert.ok(manifest.supportedActions.includes("patch_script"));
+  assert.ok(manifest.supportedActions.includes("clone_instance"));
+  assert.ok(manifest.supportedActions.includes("inspect_instance"));
+  assert.ok(manifest.supportedActions.includes("batch_operations"));
+
+  const patchPush = await fetch(`${baseUrl}/api/roblox/plugin/push-artifact`, {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({
+      projectId: "nova-place",
+      action: "patch_script",
+      targetPath: "ServerScriptService.NovaServerSystem",
+      patch: { find: "ready", replace: "online" },
+      tags: ["NovaManaged"],
+    }),
+  });
+  assert.equal(patchPush.status, 202);
+  const patchPulled = await (await fetch(`${baseUrl}/api/roblox/plugin/pull?sessionId=sess-01`, { headers: authHeaders })).json();
+  const patchOp = patchPulled.operations.find((op) => op.action === "patch_script");
+  assert.ok(patchOp);
+  assert.equal(patchOp.patch.find, "ready");
+  assert.equal(patchOp.patch.replace, "online");
+  assert.deepEqual(patchOp.tags, ["NovaManaged"]);
 });

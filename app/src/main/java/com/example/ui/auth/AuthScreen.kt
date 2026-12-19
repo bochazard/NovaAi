@@ -5,13 +5,12 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.util.Log
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,21 +22,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -53,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -61,7 +59,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -72,20 +69,22 @@ import androidx.credentials.exceptions.GetCredentialException
 import com.example.BuildConfig
 import com.example.R
 import com.example.security.ensureFirebaseInitialized
+import com.example.ui.components.NovaBrandMark
+import com.example.ui.components.NovaDeckPanel
 import com.example.ui.components.NovaErrorBanner
-import com.example.ui.components.novaGeminiAuroraBrush
+import com.example.ui.components.NovaStatusBadge
+import com.example.ui.components.novaBlueprintGrid
 import com.example.ui.theme.NovaAbyss
 import com.example.ui.theme.NovaCyanAccent
 import com.example.ui.theme.NovaEmerald
-import com.example.ui.theme.NovaLavenderGlow
 import com.example.ui.theme.NovaObsidian
 import com.example.ui.theme.NovaOnViolet
 import com.example.ui.theme.NovaOutline
 import com.example.ui.theme.NovaOutlineSubtle
 import com.example.ui.theme.NovaSurface
-import com.example.ui.theme.NovaSurfaceElevated
+import com.example.ui.theme.NovaTextPrimary
+import com.example.ui.theme.NovaTextSecondary
 import com.example.ui.theme.NovaVioletBright
-import com.example.ui.theme.NovaVioletDeep
 import com.example.ui.theme.NovaVioletPrimary
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -154,12 +153,12 @@ private fun formatGoogleAuthError(error: Throwable): String {
             msg.contains("10:", ignoreCase = true) ||
             msg.contains("DEVELOPER_ERROR", ignoreCase = true) ||
             msg.contains("12500", ignoreCase = true) ->
-            "This build's signing SHA-1 does not match Firebase Google Sign-In. Try 'Sign in with Browser (Google)' or continue in Local Mode below."
+            "This build's signing SHA-1 does not match Firebase Google Sign-In. Try 'Browser OAuth' or enter Local Deck mode below."
         msg.contains("canceled", ignoreCase = true) ||
             msg.contains("cancelled", ignoreCase = true) ->
-            "Google Sign-In was cancelled before completion. Tap 'Sign in with Browser (Google)' or continue in Local Mode below."
+            "Google Sign-In was cancelled before completion. Use 'Browser OAuth' or enter Local Deck mode below."
         msg.isNotBlank() -> msg
-        else -> "Google Sign-In failed. Ensure a Google account or browser is available, or continue in Local Mode below."
+        else -> "Google Sign-In failed. Ensure a Google account or browser is available, or enter Local Deck mode below."
     }
 }
 
@@ -262,7 +261,7 @@ fun onGoogleSignInClicked(
     onAuthCancelled: () -> Unit = {},
 ) {
     if (ensureFirebaseInitialized(context) == null) {
-        onAuthError("Firebase is not initialized yet. Use Local Mode below or verify Firebase configuration.")
+        onAuthError("Firebase is not initialized yet. Use Local Deck Mode below.")
         return
     }
     val activity = context.findActivity() ?: run {
@@ -297,16 +296,13 @@ fun onGoogleSignInClicked(
         } catch (e: GetCredentialCancellationException) {
             val elapsedMs = System.currentTimeMillis() - startMs
             if (elapsedMs < OEM_FAST_CANCEL_THRESHOLD_MS) {
-                Log.w("Auth", "CredentialManager cancelled rapidly (${elapsedMs}ms); falling back to Firebase Google OAuth", e)
                 runSecondChanceGoogleSignIn(activity, credentialManager, clientId, onAuthSuccess, onAuthError)
             } else {
-                Log.w("Auth", "Google Sign-In flow cancelled by user after ${elapsedMs}ms", e)
                 onAuthCancelled()
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: GetCredentialException) {
-            Log.w("Auth", "CredentialManager failed (${e.type}); falling back to Google ID / Browser OAuth", e)
             runSecondChanceGoogleSignIn(activity, credentialManager, clientId, onAuthSuccess, onAuthError)
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
@@ -337,8 +333,7 @@ private suspend fun runSecondChanceGoogleSignIn(
         return
     } catch (e: CancellationException) {
         throw e
-    } catch (secondaryErr: Exception) {
-        Log.w("Auth", "Secondary CredentialManager attempt failed; launching browser OAuth", secondaryErr)
+    } catch (_: Exception) {
     }
 
     try {
@@ -347,7 +342,6 @@ private suspend fun runSecondChanceGoogleSignIn(
     } catch (e: CancellationException) {
         throw e
     } catch (fallbackErr: Exception) {
-        Log.e("Auth", "Firebase Google Browser OAuth failed", fallbackErr)
         onAuthError(formatGoogleAuthError(fallbackErr))
     }
 }
@@ -376,7 +370,6 @@ fun signOutUser(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AuthScreen(
     firebaseReady: Boolean = true,
@@ -404,9 +397,7 @@ fun AuthScreen(
                     isAutoChecking = false
                     onAuthSuccess()
                 },
-                onUnauthenticated = {
-                    isAutoChecking = false
-                },
+                onUnauthenticated = { isAutoChecking = false },
                 scope = scope,
             )
         }
@@ -415,97 +406,88 @@ fun AuthScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(NovaObsidian, NovaAbyss, Color(0xFF1A0F35))
-                )
-            )
-            .safeDrawingPadding()
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        contentAlignment = Alignment.Center,
+            .background(NovaObsidian)
+            .novaBlueprintGrid(dotColor = NovaOutline.copy(alpha = 0.55f), stepDp = 28.dp)
+            .safeDrawingPadding(),
     ) {
+        // Subtle ambient core wash
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(NovaVioletPrimary.copy(alpha = 0.16f), Color.Transparent),
+                        radius = 900f,
+                    )
+                ),
+        )
+
         Column(
             modifier = Modifier
-                .widthIn(max = 500.dp)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
+                .fillMaxSize()
+                .widthIn(max = 520.dp)
+                .align(Alignment.Center)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Framed glowing brand logo
-            Box(
-                modifier = Modifier
-                    .size(104.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                NovaVioletPrimary.copy(alpha = 0.55f),
-                                NovaVioletDeep.copy(alpha = 0.2f),
-                                Color.Transparent,
-                            )
-                        )
-                    ),
-                contentAlignment = Alignment.Center,
+            // Top technical status bar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = NovaObsidian,
-                    border = BorderStroke(1.5.dp, NovaVioletBright.copy(alpha = 0.5f)),
-                    modifier = Modifier.size(84.dp),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(10.dp)) {
-                        Image(
-                            painter = painterResource(id = R.drawable.nova_ai_logo),
-                            contentDescription = "NOVA AI logo",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize(),
+                    NovaBrandMark(sizeDp = 34)
+                    Column {
+                        Text(
+                            text = "NOVA // ACCESS GATE",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = NovaTextPrimary,
+                        )
+                        Text(
+                            text = "BUILD v${BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NovaTextSecondary,
                         )
                     }
                 }
+                NovaStatusBadge(label = "Helium", dotColor = NovaEmerald)
             }
 
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Surface(
-                    color = NovaVioletDeep.copy(alpha = 0.65f),
-                    shape = RoundedCornerShape(99.dp),
-                    border = BorderStroke(1.dp, NovaVioletBright.copy(alpha = 0.35f)),
-                ) {
-                    Text(
-                        text = "NOVA AI • v${BuildConfig.VERSION_NAME}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = NovaVioletBright,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                    )
-                }
+            // Left-aligned brutalist-technical display headline
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Meet NOVA",
-                    style = MaterialTheme.typography.displaySmall.copy(
-                        brush = novaGeminiAuroraBrush(),
-                        fontWeight = FontWeight.Bold,
-                    ),
+                    text = "// ORBITAL ENGINEERING CONSOLE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NovaCyanAccent,
                 )
                 Text(
-                    text = "Autonomous engineering, Roblox Studio & MCP intelligence in one command center.",
+                    text = "BUILD\nBEYOND CHAT.",
+                    style = MaterialTheme.typography.displaySmall,
+                    color = NovaTextPrimary,
+                )
+                Text(
+                    text = "Autonomous Luau synthesis, live Roblox Studio bridge, and MCP tool orchestration.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
+                    color = NovaTextSecondary,
                 )
             }
 
+            // HUD-bracketed visor artwork
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(152.dp)
-                    .clip(RoundedCornerShape(24.dp))
+                    .height(176.dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .background(NovaSurface),
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_nova_core_banner_1797397725384),
-                    contentDescription = "NOVA Engine quantum neural core visualization",
+                    contentDescription = "NOVA Engine quantum core visor",
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                 )
@@ -514,163 +496,158 @@ fun AuthScreen(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color.Transparent, NovaObsidian.copy(alpha = 0.86f))
+                                colors = listOf(Color.Transparent, NovaObsidian.copy(alpha = 0.9f))
                             )
-                        )
+                        ),
                 )
+                // HUD corner brackets
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val m = 12.dp.toPx()
+                    val len = 18.dp.toPx()
+                    val stroke = 2.dp.toPx()
+                    val c = NovaCyanAccent
+                    // Top-left
+                    drawLine(c, Offset(m, m), Offset(m + len, m), stroke)
+                    drawLine(c, Offset(m, m), Offset(m, m + len), stroke)
+                    // Top-right
+                    drawLine(c, Offset(size.width - m, m), Offset(size.width - m - len, m), stroke)
+                    drawLine(c, Offset(size.width - m, m), Offset(size.width - m, m + len), stroke)
+                    // Bottom-left
+                    drawLine(c, Offset(m, size.height - m), Offset(m + len, size.height - m), stroke)
+                    drawLine(c, Offset(m, size.height - m), Offset(m, size.height - m - len), stroke)
+                    // Bottom-right
+                    drawLine(c, Offset(size.width - m, size.height - m), Offset(size.width - m - len, size.height - m), stroke)
+                    drawLine(c, Offset(size.width - m, size.height - m), Offset(size.width - m, size.height - m - len), stroke)
+                }
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(14.dp),
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Surface(
-                        color = NovaObsidian.copy(alpha = 0.8f),
-                        shape = RoundedCornerShape(99.dp),
-                        border = BorderStroke(1.dp, NovaEmerald.copy(alpha = 0.45f)),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(NovaEmerald),
-                            )
-                            Text(
-                                text = "Gemini Helium Ready",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = NovaEmerald,
-                            )
-                        }
-                    }
+                    Text(
+                        text = "CORE // GEMINI HELIUM",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NovaCyanAccent,
+                    )
+                    Text(
+                        text = "SEC // APP CHECK",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NovaEmerald,
+                    )
                 }
             }
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            // 3-column hardware spec strip
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                CapabilityPill(Icons.Rounded.AutoAwesome, "NOVA Engine", NovaVioletBright)
-                CapabilityPill(Icons.Rounded.Terminal, "Studio Bridge", NovaCyanAccent)
-                CapabilityPill(Icons.Rounded.Hub, "MCP Hub", NovaLavenderGlow)
+                DeckSpecTile(Icons.Rounded.Terminal, "ENGINE", "4 Modes", NovaVioletBright, Modifier.weight(1f))
+                DeckSpecTile(Icons.Rounded.Widgets, "STUDIO", "OAuth PKCE", NovaCyanAccent, Modifier.weight(1f))
+                DeckSpecTile(Icons.Rounded.GridView, "MCP", "Tool Matrix", NovaEmerald, Modifier.weight(1f))
             }
 
-            Card(
-                colors = CardDefaults.cardColors(containerColor = NovaSurface),
-                border = BorderStroke(1.dp, NovaOutline),
-                shape = RoundedCornerShape(26.dp),
+            Spacer(Modifier.weight(1f))
+
+            // Sharp bottom-anchored Access Deck panel
+            NovaDeckPanel(
+                accentColor = NovaVioletPrimary,
+                containerColor = NovaSurface,
+                borderColor = NovaOutline,
             ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Surface(
-                            color = NovaVioletDeep,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.size(36.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Lock,
-                                    contentDescription = "Zero-trust authentication",
-                                    tint = NovaVioletBright,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                        Column {
-                            Text(
-                                text = if (firebaseReady) "Unified Ecosystem Sign-In" else "Local & Studio Mode",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                text = if (firebaseReady) "Synced via Firebase & App Check" else "Direct backend & plugin mode",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = if (firebaseReady) {
-                            "Sign in with Google to synchronize project memory, autonomous plans, Studio plugin operations, and audit logs."
-                        } else {
-                            "Google Sign-In requires google-services.json in the build. Launch immediately in Local Mode to use NOVA, Studio Connect, and MCP Hub."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = "Operator authentication",
+                        tint = NovaCyanAccent,
+                        modifier = Modifier.size(16.dp),
                     )
+                    Text(
+                        text = if (firebaseReady) "OPERATOR AUTHORIZATION" else "LOCAL DECK MODE",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = NovaTextPrimary,
+                    )
+                }
 
-                    if (errorMessage != null) {
-                        NovaErrorBanner(
-                            message = errorMessage.orEmpty(),
-                            onDismiss = { errorMessage = null },
-                        )
+                Text(
+                    text = if (firebaseReady) {
+                        "Authenticate with Google to mount cloud workspaces, Studio telemetry, and execution audit logs."
+                    } else {
+                        "Cloud auth is unconfigured in this build. Enter Local Deck Mode to use NOVA, Studio Bridge, and Tool Matrix."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NovaTextSecondary,
+                )
+
+                if (errorMessage != null) {
+                    NovaErrorBanner(
+                        message = errorMessage.orEmpty(),
+                        onDismiss = { errorMessage = null },
+                    )
+                }
+
+                HorizontalDivider(color = NovaOutlineSubtle)
+
+                if (firebaseReady) {
+                    Button(
+                        onClick = {
+                            errorMessage = null
+                            isSigningIn = true
+                            onGoogleSignInClicked(
+                                context = context,
+                                credentialManager = credentialManager,
+                                onAuthSuccess = {
+                                    isSigningIn = false
+                                    onAuthSuccess()
+                                },
+                                onAuthError = { msg ->
+                                    isSigningIn = false
+                                    errorMessage = msg
+                                },
+                                scope = scope,
+                                onAuthCancelled = { isSigningIn = false },
+                            )
+                        },
+                        enabled = !isSigningIn && !isAutoChecking,
+                        shape = RoundedCornerShape(6.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NovaVioletPrimary,
+                            contentColor = NovaOnViolet,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("google_sign_in_button"),
+                    ) {
+                        if (isSigningIn || isAutoChecking) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = NovaOnViolet,
+                                strokeWidth = 2.dp,
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = if (isAutoChecking) "VERIFYING SESSION..." else "AUTHORIZING...",
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        } else {
+                            Text(
+                                text = "SIGN IN WITH GOOGLE",
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
                     }
 
-                    if (firebaseReady) {
-                        Button(
-                            onClick = {
-                                errorMessage = null
-                                isSigningIn = true
-                                onGoogleSignInClicked(
-                                    context = context,
-                                    credentialManager = credentialManager,
-                                    onAuthSuccess = {
-                                        isSigningIn = false
-                                        onAuthSuccess()
-                                    },
-                                    onAuthError = { msg ->
-                                        isSigningIn = false
-                                        errorMessage = msg
-                                    },
-                                    scope = scope,
-                                    onAuthCancelled = {
-                                        isSigningIn = false
-                                    },
-                                )
-                            },
-                            enabled = !isSigningIn && !isAutoChecking,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                                .testTag("google_sign_in_button"),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = NovaVioletPrimary,
-                                contentColor = NovaOnViolet,
-                            ),
-                            shape = RoundedCornerShape(99.dp),
-                        ) {
-                            if (isSigningIn || isAutoChecking) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    color = NovaOnViolet,
-                                    strokeWidth = 2.dp,
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    text = if (isAutoChecking) "Checking session..." else "Signing in...",
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            } else {
-                                Text(
-                                    text = "Sign in with Google",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                        }
-
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         OutlinedButton(
                             onClick = {
                                 errorMessage = null
@@ -689,20 +666,16 @@ fun AuthScreen(
                                 )
                             },
                             enabled = !isSigningIn && !isAutoChecking,
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, NovaOutline),
                             modifier = Modifier
-                                .fillMaxWidth()
+                                .weight(1f)
                                 .height(48.dp)
                                 .testTag("google_browser_sign_in_button"),
-                            shape = RoundedCornerShape(99.dp),
-                            border = BorderStroke(1.dp, NovaOutline),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.OpenInBrowser,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text("Sign in with Browser (Google)")
+                            Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("BROWSER OAUTH", style = MaterialTheme.typography.labelSmall)
                         }
 
                         if (errorMessage != null) {
@@ -711,57 +684,40 @@ fun AuthScreen(
                                     errorMessage = null
                                     onEnterStandaloneMode()
                                 },
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(1.dp, NovaCyanAccent.copy(alpha = 0.6f)),
                                 modifier = Modifier
-                                    .fillMaxWidth()
+                                    .weight(1f)
                                     .height(48.dp)
                                     .testTag("continue_local_mode_button"),
-                                shape = RoundedCornerShape(99.dp),
-                                border = BorderStroke(1.dp, NovaCyanAccent.copy(alpha = 0.5f)),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.RocketLaunch,
                                     contentDescription = null,
                                     tint = NovaCyanAccent,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(16.dp),
                                 )
-                                Spacer(Modifier.width(8.dp))
-                                Text("Continue in Local Mode", color = NovaCyanAccent)
+                                Spacer(Modifier.width(6.dp))
+                                Text("LOCAL DECK", style = MaterialTheme.typography.labelSmall, color = NovaCyanAccent)
                             }
                         }
-                    } else {
-                        Button(
-                            onClick = onEnterStandaloneMode,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                                .testTag("enter_standalone_mode_button"),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = NovaVioletPrimary,
-                                contentColor = NovaOnViolet,
-                            ),
-                            shape = RoundedCornerShape(99.dp),
-                        ) {
-                            Icon(Icons.Rounded.RocketLaunch, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "Enter NOVA AI",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = {
-                                errorMessage = "To enable Google Sign-In in GitHub APK releases: open your GitHub repo -> Settings -> Secrets and variables -> Actions -> ensure google-services.json and DEBUG_KEYSTORE_BASE64 are present, then run the Android Test Build workflow."
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp),
-                            shape = RoundedCornerShape(99.dp),
-                            border = BorderStroke(1.dp, NovaOutline),
-                        ) {
-                            Text("How to enable Google Sign-In")
-                        }
+                    }
+                } else {
+                    Button(
+                        onClick = onEnterStandaloneMode,
+                        shape = RoundedCornerShape(6.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NovaVioletPrimary,
+                            contentColor = NovaOnViolet,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("enter_standalone_mode_button"),
+                    ) {
+                        Icon(Icons.Rounded.RocketLaunch, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("LAUNCH NOVA DECK", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -770,32 +726,26 @@ fun AuthScreen(
 }
 
 @Composable
-private fun CapabilityPill(
+private fun DeckSpecTile(
     icon: ImageVector,
     label: String,
+    value: String,
     accent: Color,
+    modifier: Modifier = Modifier,
 ) {
     Surface(
+        modifier = modifier,
         color = NovaSurface,
-        shape = RoundedCornerShape(99.dp),
+        shape = RoundedCornerShape(8.dp),
         border = BorderStroke(1.dp, NovaOutlineSubtle),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(16.dp),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+            Icon(imageVector = icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+            Text(text = label, style = MaterialTheme.typography.labelSmall, color = NovaTextSecondary)
+            Text(text = value, style = MaterialTheme.typography.labelMedium, color = NovaTextPrimary, maxLines = 1)
         }
     }
 }
