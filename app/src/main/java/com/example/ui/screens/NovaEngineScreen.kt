@@ -982,7 +982,8 @@ private fun FloatingComposerPill(
                         shape = CircleShape,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .size(40.dp)
+                            .size(44.dp)
+                            .clip(CircleShape)
                             .testTag("send_engine_prompt_button"),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
