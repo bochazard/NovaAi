@@ -192,9 +192,12 @@ class NovaV2(nn.Module):
 
     @torch.no_grad()
     def generate(self, input_ids: torch.Tensor, max_new_tokens: int = 128,
-                 temperature: float = 0.8, top_k: int = 50) -> torch.Tensor:
+                 temperature: float = 0.8, top_k: int = 50,
+                 eos_token_id: Optional[int] = None) -> torch.Tensor:
         if temperature <= 0 or top_k < 1 or max_new_tokens < 0:
             raise ValueError("Invalid generation settings")
+        if eos_token_id is not None and not 0 <= eos_token_id < self.config.vocab_size:
+            raise ValueError("eos_token_id is outside the vocabulary")
         was_training = self.training
         self.eval()
         try:
@@ -207,6 +210,8 @@ class NovaV2(nn.Module):
                 scores = scores.masked_fill(scores < cutoff, -torch.inf)
                 next_id = torch.multinomial(F.softmax(scores, dim=-1), num_samples=1)
                 input_ids = torch.cat((input_ids, next_id), dim=1)
+                if eos_token_id is not None and torch.all(next_id == eos_token_id):
+                    break
             return input_ids
         finally:
             self.train(was_training)
