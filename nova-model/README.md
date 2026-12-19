@@ -1,5 +1,7 @@
 # NOVA Model Training Lab
 
+> **Project direction (December 2026):** NOVA's Android app uses the Firebase AI Logic cloud engine. The from-scratch v1/v2 model-training work in this directory is **paused research** and is not part of either Android build. Do not train, package, or integrate these checkpoints as a requirement for the app. The cloud-backed Android engine remains the supported inference path. Cloud responses require network access and a correctly configured Firebase project; usage may be subject to the project's provider quotas and billing settings.
+
 This directory is a separate research project for training NOVA's own language model. It does not replace the Android app's current inference engine. The model in this project is initialized from random weights; it does not load Qwen, Llama, Gemma, or any other pretrained model.
 
 ## What is included
