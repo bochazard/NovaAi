@@ -52,12 +52,16 @@ jobs:
             "ndk;27.2.12479018"
 
       - name: Inspect Discord SDK AAR
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p app/libs
-          curl --fail --location --retry 3 \
-            "https://github.com/bochazard/NovaAi/releases/download/discord-sdk-files/discord_partner_sdk.aar" \
-            -o app/libs/discord_partner_sdk.aar
+          gh release download discord-sdk-files \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "discord_partner_sdk.aar" \
+            --dir app/libs \
+            --clobber
           test -s app/libs/discord_partner_sdk.aar
           python - <<'PY'
           import zipfile
