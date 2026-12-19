@@ -51,3 +51,49 @@ The estimator is not a quantizer or Android benchmark. It reports weight-storage
 A small model trained on a small corpus will mostly learn local text patterns; it will not automatically become a reliable conversational assistant. Building a capable assistant requires much more licensed data, compute, instruction tuning, evaluation, safety work, and a separately hosted inference service. This repository contains training code only—not trained weights, a hosted endpoint, or a completed AI model.
 
 The model architecture and resulting weights are NOVA project artifacts. Dataset rights remain with their respective owners. Record corpus sources and licenses for every training run. Do not commit datasets, checkpoints, secrets, or personal information to GitHub.
+
+
+## NOVA v2: independent full-training path
+
+NOVA v2 is a new, incompatible architecture; it does not load v1 checkpoints. It uses RMSNorm, RoPE, grouped-query attention, SwiGLU, tied embeddings, and PyTorch scaled-dot-product attention. All weights are initialized from scratch. No pretrained model weights are fetched.
+
+### Prepare licensed data
+
+Create separate training and validation JSONL files. Each line may be either:
+- `{"text":"A high-quality textbook passage..."}` for language-model pretraining.
+- `{"prompt":"A user instruction","response":"A verified, high-quality answer"}` for supervised instruction examples.
+
+Keep validation data separate from training data. Record dataset source, license, language, filtering, and deduplication in a data manifest. Do not include private conversations, credentials, personal data, or data without appropriate rights. A JSONL format does not make a dataset suitable by itself: inspect quality and licenses.
+
+### Train NOVA v2 from scratch
+
+Install `nova-model/requirements.txt`, then train a SentencePiece tokenizer on the permitted training corpus (the existing tokenizer training utility can be used). Example command from the repository root:
+
+```bash
+python nova-model/train_nova_v2.py \
+  --tokenizer nova-tokenizer.model \
+  --train /kaggle/working/train.jsonl \
+  --validation /kaggle/working/validation.jsonl \
+  --output /kaggle/working/nova-v2-checkpoints \
+  --steps 10000 --context 1024 --width 768 --layers 12 \
+  --heads 12 --kv-heads 4 --batch-size 1 --grad-accum 16
+```
+
+The example is a starting configuration, not a promise that it fits every Kaggle accelerator. Check available GPU memory first; reduce context, batch size, or model width if needed. Save checkpoints to Kaggle working output and preserve them between sessions. Resume only from a NOVA v2 checkpoint with the exact same architecture and tokenizer vocabulary.
+
+### Evaluate generations
+
+```bash
+python nova-model/evaluate_nova_v2.py \
+  --checkpoint /kaggle/working/nova-v2-checkpoints/step-10000.pt \
+  --tokenizer nova-tokenizer.model
+```
+
+This produces fixed-prompt completions for human review. It is not a benchmark score. Use held-out tests for factuality, instruction following, math, coding, multilingual quality, safety, and hallucination rate before claiming capability.
+
+### Critical limitations
+
+- A model architecture and trainer are not a trained assistant. NOVA v2 must be trained on large, diverse, legally usable corpora and then instruction-tuned.
+- The supplied trainer performs causal language-model training on both plain-text and prompt/response records. Prompt tokens are included in the loss; this is not yet a specialized response-only SFT objective or preference-optimization pipeline.
+- No benchmark result or ChatGPT-level capability is claimed. Kaggle session limits and free GPU availability constrain training scale.
+- V1 and V2 checkpoints are incompatible. Keep the v1 `latest.pt` unchanged as a separate artifact.
