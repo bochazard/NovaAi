@@ -91,6 +91,18 @@ python nova-model/evaluate_nova_v2.py \
 
 This produces fixed-prompt completions for human review. It is not a benchmark score. Use held-out tests for factuality, instruction following, math, coding, multilingual quality, safety, and hallucination rate before claiming capability.
 
+For a held-out exact-match check, create a JSONL file such as `benchmark.jsonl` with records like `{"prompt":"What is 2 + 2? Answer with the number only.","expected":"4","category":"math"}`, then run:
+
+```bash
+python nova-model/evaluate_nova_v2.py \
+  --checkpoint /kaggle/working/nova-v2-checkpoints/step-10000.pt \
+  --tokenizer nova-tokenizer.model \
+  --benchmark /kaggle/working/benchmark.jsonl \
+  --max-new-tokens 32
+```
+
+The evaluator uses greedy decoding and stops at the tokenizer EOS token. Its normalized exact-match score is deliberately strict; it is a simple regression signal, not semantic grading or a recognized public benchmark.
+
 ### Critical limitations
 
 - A model architecture and trainer are not a trained assistant. NOVA v2 must be trained on large, diverse, legally usable corpora and then instruction-tuned.
