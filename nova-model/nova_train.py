@@ -218,7 +218,9 @@ def train_command(args):
             x, y = x.to(device), y.to(device)
             with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=amp):
                 _, loss = model(x, y)
-                scaled_loss = loss / args.grad_accum
+                group_start = (batch_index // args.grad_accum) * args.grad_accum
+                group_size = min(args.grad_accum, len(train) - group_start)
+                scaled_loss = loss / group_size
             scaler.scale(scaled_loss).backward()
             last_train_loss = loss.item()
 
