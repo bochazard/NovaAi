@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: nova-android-test-${{ github.ref }}
@@ -56,7 +56,7 @@ jobs:
           set -euo pipefail
           mkdir -p app/libs
           curl --fail --location --retry 3 \
-            "https://github.com/bochazard/NovaAi/releases/download/untagged-2903a2c465d427376e65/discord_partner_sdk.aar" \
+            "https://github.com/bochazard/NovaAi/releases/download/discord-sdk-files/discord_partner_sdk.aar" \
             -o app/libs/discord_partner_sdk.aar
           test -s app/libs/discord_partner_sdk.aar
           python - <<'PY'
@@ -134,3 +134,20 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish test APK as a GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cp app/build/outputs/apk/debug/app-debug.apk NOVA-AI-test.apk
+          TAG="test-build-${GITHUB_RUN_NUMBER}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" NOVA-AI-test.apk --clobber
+          else
+            gh release create "$TAG" NOVA-AI-test.apk \
+              --title "NOVA AI Test Build #${GITHUB_RUN_NUMBER}" \
+              --prerelease \
+              --notes "Experimental NOVA-owned model and inference-engine test build. This is not the stable Cloud AI release."
+          fi
+          echo "Published test APK to prerelease: $TAG" >> "$GITHUB_STEP_SUMMARY"
