@@ -41,6 +41,8 @@ jobs:
           cache-dependency-path: nova-model/requirements.txt
       - name: Install training dependencies
         run: pip install -r nova-model/requirements.txt
+      - name: Check mobile footprint estimator
+        run: python nova-model/profile_mobile.py --vocab 256 --context 32 --width 32 --layers 2 --heads 4
       - name: Create a tiny synthetic corpus
         run: |
           mkdir -p data artifacts
