@@ -5,7 +5,7 @@ This directory is a separate research project for training NOVA's own language m
 ## What is included
 
 - A decoder-only causal Transformer implemented in PyTorch.
-- A SentencePiece BPE tokenizer trained from your corpus, configured for a 100,000-token vocabulary.
+- A SentencePiece BPE tokenizer trained from your corpus, targeting up to 100,000 tokens. SentencePiece may produce fewer pieces when the corpus lacks enough useful unique subwords; the trainer reports the actual vocabulary.
 - A next-token pretraining loop, validation loss, checkpoints, and text generation.
 - A deliberately small starter configuration (256 hidden dimensions, 6 layers, 8 attention heads, 256-token context by default). This is an experiment, not a ChatGPT-class model.
 
