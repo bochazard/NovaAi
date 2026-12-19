@@ -1,8 +1,11 @@
+import sys
 import unittest
+from pathlib import Path
 
 import torch
 
-from nova-model.nova_v2 import NovaV2, NovaV2Config
+sys.path.insert(0, str(Path(__file__).parent))
+from nova_v2 import NovaV2, NovaV2Config
 
 
 class NovaV2Tests(unittest.TestCase):
