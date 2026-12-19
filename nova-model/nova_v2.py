@@ -31,6 +31,8 @@ class NovaV2Config:
             raise ValueError("Invalid vocabulary, context, width, or layer count")
         if self.query_heads < 1 or self.kv_heads < 1:
             raise ValueError("Attention head counts must be positive")
+        if not math.isfinite(self.rope_theta) or self.rope_theta <= 1:
+            raise ValueError("rope_theta must be a finite value greater than 1")
         if self.width % self.query_heads:
             raise ValueError("width must be divisible by query_heads")
         if self.query_heads % self.kv_heads:
@@ -104,17 +106,13 @@ class GQAAttention(nn.Module):
 class SwiGLU(nn.Module):
     def __init__(self, width: int):
         super().__init__()
-        hidden = int(math.ceil((8 * width / 3) /  multiple_of(width, 256)) * multiple_of(width, 256))
+        hidden = int(math.ceil((8 * width / 3) / 256) * 256)
         self.gate = nn.Linear(width, hidden, bias=False)
         self.up = nn.Linear(width, hidden, bias=False)
         self.down = nn.Linear(hidden, width, bias=False)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.down(F.silu(self.gate(x)) * self.up(x))
-
-
-def multiple_of(width: int, divisor: int) -> int:
-    return divisor
 
 
 class TransformerBlock(nn.Module):
@@ -153,18 +151,43 @@ class NovaV2(nn.Module):
         if isinstance(module, (nn.Linear, nn.Embedding)):
             nn.init.normal_(module.weight, mean=0.0, std=0.02)
 
-    def forward(self, input_ids: torch.Tensor, targets: Optional[torch.Tensor] = None):
+    def forward(
+        self,
+        input_ids: torch.Tensor,
+        targets: Optional[torch.Tensor] = None,
+        return_logits: bool = True,
+        loss_chunk_size: int = 2048,
+    ):
         if input_ids.ndim != 2:
             raise ValueError("input_ids must have shape [batch, sequence]")
         if input_ids.size(1) > self.config.context_length:
             raise ValueError("Input exceeds configured context length")
+        if loss_chunk_size < 1:
+            raise ValueError("loss_chunk_size must be positive")
         x = self.token_embedding(input_ids)
         for layer in self.layers:
             x = layer(x)
-        logits = self.lm_head(self.final_norm(x))
+        normalized = self.final_norm(x)
+        logits = self.lm_head(normalized) if return_logits else None
         loss = None
         if targets is not None:
-            loss = F.cross_entropy(logits.float().reshape(-1, logits.size(-1)), targets.reshape(-1))
+            if targets.shape != input_ids.shape:
+                raise ValueError("targets must have the same shape as input_ids")
+            flat_targets = targets.reshape(-1)
+            valid = flat_targets != -100
+            if not torch.any(valid):
+                raise ValueError("targets contain no supervised tokens")
+            flat_hidden = normalized.reshape(-1, normalized.size(-1))[valid]
+            flat_targets = flat_targets[valid]
+            # Chunk vocabulary projection to avoid a huge [tokens, vocab] tensor.
+            loss_sum = normalized.new_zeros((), dtype=torch.float32)
+            for start in range(0, flat_targets.numel(), loss_chunk_size):
+                end = min(start + loss_chunk_size, flat_targets.numel())
+                chunk_logits = self.lm_head(flat_hidden[start:end]).float()
+                loss_sum = loss_sum + F.cross_entropy(
+                    chunk_logits, flat_targets[start:end], reduction="sum"
+                )
+            loss = loss_sum / flat_targets.numel()
         return logits, loss
 
     @torch.no_grad()
