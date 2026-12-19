@@ -255,7 +255,7 @@ def main():
             for group in optimizer.param_groups:
                 group["lr"] = lr_at(step)
             with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=use_amp):
-                _, loss = model(x, y)
+                _, loss = model(x, y, return_logits=False)
                 if loss is None or not torch.isfinite(loss):
                     raise FloatingPointError("Non-finite training loss; stopping instead of saving corrupt weights.")
                 loss = loss / args.grad_accum
