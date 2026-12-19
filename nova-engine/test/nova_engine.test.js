@@ -51,7 +51,7 @@ test("central router enforces Studio vs MCP channel isolation on gemini-helium",
   });
   assert.equal(math.mode, "DEEP_REASONING");
   assert.equal(math.modelId, "gemini-helium");
-  assert.equal(math.thinkingLevel, "LOW");
+  assert.equal(math.thinkingLevel, "MINIMAL");
 
   const patchRoute = routeRequest({ prompt: "Update helper", actionType: "patch_script" });
   assert.equal(patchRoute.channel, "STUDIO_PLUGIN");
