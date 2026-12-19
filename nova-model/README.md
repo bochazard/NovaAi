@@ -36,6 +36,16 @@ The trainer checks checkpoint compatibility and corpus/tokenizer fingerprints wh
 
 For a smoke test, reduce `--context`, `--width`, `--layers`, `--heads`, `--steps`, and `--batch-size`. The corpus must be large enough to provide both training and validation tokens. If GPU memory runs out, reduce batch size and model dimensions.
 
+## Android memory planning
+
+See [ANDROID_DEPLOYMENT_BUDGET.md](ANDROID_DEPLOYMENT_BUDGET.md) for the mobile memory budget and [profile_mobile.py](profile_mobile.py) for theoretical weight-storage estimates across FP32, FP16, INT8, and packed INT4. Example:
+
+```bash
+python nova-model/profile_mobile.py --vocab 100000 --context 256 --width 256 --layers 6 --heads 8
+```
+
+The estimator is not a quantizer or Android benchmark. It reports weight-storage arithmetic only; it does not claim the model has a working 4-bit runtime.
+
 ## Important limits
 
 A small model trained on a small corpus will mostly learn local text patterns; it will not automatically become a reliable conversational assistant. Building a capable assistant requires much more licensed data, compute, instruction tuning, evaluation, safety work, and a separately hosted inference service. This repository contains training code only—not trained weights, a hosted endpoint, or a completed AI model.
