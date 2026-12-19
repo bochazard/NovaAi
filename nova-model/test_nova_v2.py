@@ -79,11 +79,11 @@ class NovaV2Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "sft.jsonl"
             record = {"prompt": "Say hello", "response": "Hello there"}
-            path.write_text(json.dumps(record) + "\\n", encoding="utf-8")
+            path.write_text(json.dumps(record) + "\n", encoding="utf-8")
             tokenizer = FakeTokenizer()
             dataset = PackedTextDataset([path], tokenizer, context=128)
             x, y = dataset[0]
-            prefix = "### Instruction:\\nSay hello\\n### Response:\\n"
+            prefix = "### Instruction:\nSay hello\n### Response:\n"
             prefix_len = len(tokenizer.encode(prefix, out_type=int))
             self.assertTrue(torch.all(y[:prefix_len - 1] == -100).item())
             self.assertNotEqual(int(y[prefix_len - 1]), -100)
@@ -95,7 +95,7 @@ class NovaV2Tests(unittest.TestCase):
             path.write_text(json.dumps({
                 "prompt": "long " * 30,
                 "response": "answer",
-            }) + "\\n", encoding="utf-8")
+            }) + "\n", encoding="utf-8")
             dataset = PackedTextDataset([path], FakeTokenizer(), context=16)
             self.assertGreater(len(dataset), 0)
             for _, targets in dataset:
@@ -104,7 +104,7 @@ class NovaV2Tests(unittest.TestCase):
     def test_invalid_instruction_record_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "bad.jsonl"
-            path.write_text(json.dumps({"prompt": "missing response"}) + "\\n", encoding="utf-8")
+            path.write_text(json.dumps({"prompt": "missing response"}) + "\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "prompt/response"):
                 PackedTextDataset([path], FakeTokenizer(), context=32)
 
