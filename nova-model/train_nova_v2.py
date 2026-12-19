@@ -66,7 +66,7 @@ class PackedTextDataset(Dataset):
                             prompt, response = item.get("prompt"), item.get("response")
                             if not isinstance(prompt, str) or not isinstance(response, str) or not response.strip():
                                 raise ValueError(f"{path}:{line_number}: prompt/response must be strings and response cannot be empty")
-                            prefix = "### Instruction:\\n" + prompt.strip() + "\\n### Response:\\n"
+                            prefix = "### Instruction:\n" + prompt.strip() + "\n### Response:\n"
                             prefix_ids = tokenizer.encode(prefix, out_type=int)
                             response_ids = tokenizer.encode(response.strip(), out_type=int)
                             ids = prefix_ids + response_ids + [eos_id]
@@ -106,7 +106,7 @@ class PackedTextDataset(Dataset):
         for start in range(0, len(ids) - 1, context):
             chunk = ids[start:start + context + 1]
             mask = target_mask[start:start + context + 1]
-            if len(chunk) >= 2:
+            if len(chunk) >= 2 and any(mask[1:]):
                 self.samples.append((
                     torch.tensor(chunk, dtype=torch.long),
                     torch.tensor(mask, dtype=torch.bool),
