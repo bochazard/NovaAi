@@ -4,7 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -30,19 +29,15 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material.icons.rounded.VideogameAsset
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -64,12 +59,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.DEFAULT_NOVA_BACKEND_URL
@@ -87,7 +79,6 @@ import com.example.ui.components.NovaDeckPanel
 import com.example.ui.components.NovaErrorBanner
 import com.example.ui.components.NovaSegmentedBar
 import com.example.ui.components.NovaStatusBadge
-import com.example.ui.components.novaBlueprintGrid
 import com.example.ui.theme.NovaAbyss
 import com.example.ui.theme.NovaAmber
 import com.example.ui.theme.NovaCyanAccent
@@ -97,7 +88,6 @@ import com.example.ui.theme.NovaOnViolet
 import com.example.ui.theme.NovaOutline
 import com.example.ui.theme.NovaOutlineSubtle
 import com.example.ui.theme.NovaSurface
-import com.example.ui.theme.NovaSurfaceElevated
 import com.example.ui.theme.NovaTextPrimary
 import com.example.ui.theme.NovaTextSecondary
 import com.example.ui.theme.NovaVioletBright
@@ -127,7 +117,7 @@ fun StudioConnectScreen(
     onExecuteOperation: (action: String, targetPath: String, name: String, className: String, payload: String) -> Unit,
     onSendChatPrompt: ((String) -> Unit)? = null,
 ) {
-    var activeTab by remember { mutableIntStateOf(0) } // 0=LINK, 1=DISPATCH, 2=PLUGIN, 3=LUA
+    var activeTab by remember { mutableIntStateOf(0) } // 0=Connect, 1=Actions, 2=Plugin, 3=Script
     val actions = listOf(
         "create_or_update_script",
         "create_instance",
@@ -152,9 +142,9 @@ fun StudioConnectScreen(
 
     if (showDeleteConfirm) {
         DestructiveConfirmationDialog(
-            title = "Confirm Studio Deletion",
-            description = "This dispatches 'delete_instance' for '$targetPath.$instanceName' through NOVA CONNECT.",
-            confirmLabel = "Confirm Delete",
+            title = "Delete from Studio?",
+            description = "This will remove “$targetPath.$instanceName” through NOVA CONNECT.",
+            confirmLabel = "Delete",
             onConfirm = {
                 showDeleteConfirm = false
                 onExecuteOperation(selectedAction, targetPath, instanceName, className, payloadText)
@@ -198,204 +188,125 @@ fun StudioConnectScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(NovaAbyss)
-            .novaBlueprintGrid(),
+            .background(NovaAbyss),
     ) {
-        // 3-Node Live Pipeline Schematic + Sub-Tab Switcher
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(NovaObsidian.copy(alpha = 0.94f))
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Surface(
-                color = NovaSurface,
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, NovaOutline),
-                modifier = Modifier.fillMaxWidth(),
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    PipelineNode(Icons.Rounded.PhoneAndroid, "CLIENT", "OK", NovaEmerald)
-                    PipelineConnector(active = bridgeOnline)
-                    PipelineNode(
-                        Icons.Rounded.Router,
-                        "BRIDGE",
-                        if (bridgeOnline) "Q:$queueCount" else "IDLE",
-                        if (bridgeOnline) NovaCyanAccent else NovaAmber,
-                    )
-                    PipelineConnector(active = studioOnline)
-                    PipelineNode(
-                        Icons.Rounded.VideogameAsset,
-                        "STUDIO",
-                        if (studioOnline) "LIVE" else "WAIT",
-                        if (studioOnline) NovaEmerald else NovaAmber,
+                NovaStatusBadge(
+                    label = if (bridgeOnline) "Bridge online" else "Bridge standby",
+                    dotColor = if (bridgeOnline) NovaEmerald else NovaAmber,
+                )
+                NovaStatusBadge(
+                    label = if (studioOnline) "Studio connected" else "Waiting for Studio",
+                    dotColor = if (studioOnline) NovaEmerald else NovaAmber,
+                )
+                if (queueCount > 0) {
+                    NovaStatusBadge(
+                        label = "$queueCount queued",
+                        dotColor = NovaVioletPrimary,
                     )
                 }
             }
 
             NovaSegmentedBar(
-                tabs = listOf("LINK", "DISPATCH", "PLUGIN", "LUA"),
+                tabs = listOf("Connect", "Actions", "Plugin", "Script"),
                 selectedIndex = activeTab,
                 onSelect = { activeTab = it },
                 tagPrefix = "studio_tab",
             )
         }
-        HorizontalDivider(color = NovaOutlineSubtle)
 
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             when (activeTab) {
                 0 -> {
                     item {
-                        NovaDeckPanel(
-                            accentColor = if (robloxLink.isConnected) NovaEmerald else NovaVioletPrimary,
-                            borderColor = if (robloxLink.isConnected) NovaEmerald.copy(alpha = 0.5f) else NovaOutline,
-                            modifier = Modifier.testTag("roblox_bridge_card"),
-                        ) {
+                        NovaDeckPanel(modifier = Modifier.testTag("roblox_bridge_card")) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("// ROBLOX OAUTH 2.0 PKCE", style = MaterialTheme.typography.labelSmall, color = NovaCyanAccent)
                                     Text(
-                                        text = if (robloxLink.isConnected) "@${robloxLink.username}" else "Connect Creator Account",
+                                        text = if (robloxLink.isConnected) "@${robloxLink.username}" else "Connect your Roblox account",
                                         style = MaterialTheme.typography.titleLarge,
                                         color = NovaTextPrimary,
                                     )
                                     Text(
-                                        text = "CLIENT ${RobloxOAuthHelper.ROBLOX_OAUTH_CLIENT_ID}",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        text = if (robloxLink.isConnected) {
+                                            "Linked to NOVA for live Studio access."
+                                        } else {
+                                            "Sign in with Roblox to sync your place and run actions."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = NovaTextSecondary,
                                     )
                                 }
                                 NovaStatusBadge(
-                                    label = if (robloxLink.isConnected) "LINKED" else "OFFLINE",
+                                    label = if (robloxLink.isConnected) "Linked" else "Not linked",
                                     dotColor = if (robloxLink.isConnected) NovaEmerald else NovaAmber,
                                 )
-                            }
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                FilterChip(
-                                    selected = selectedRedirectUri == RobloxOAuthHelper.ROBLOX_REDIRECT_URI_APP,
-                                    onClick = { selectedRedirectUri = RobloxOAuthHelper.ROBLOX_REDIRECT_URI_APP },
-                                    label = { Text("novaai://", style = MaterialTheme.typography.labelSmall) },
-                                    shape = RoundedCornerShape(5.dp),
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = NovaVioletDeep,
-                                        selectedLabelColor = NovaCyanAccent,
-                                    ),
-                                    modifier = Modifier.testTag("roblox_redirect_app_chip"),
-                                )
-                                FilterChip(
-                                    selected = selectedRedirectUri == RobloxOAuthHelper.ROBLOX_REDIRECT_URI_WEB,
-                                    onClick = { selectedRedirectUri = RobloxOAuthHelper.ROBLOX_REDIRECT_URI_WEB },
-                                    label = { Text("WEB CALLBACK", style = MaterialTheme.typography.labelSmall) },
-                                    shape = RoundedCornerShape(5.dp),
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = NovaVioletDeep,
-                                        selectedLabelColor = NovaCyanAccent,
-                                    ),
-                                    modifier = Modifier.testTag("roblox_redirect_web_chip"),
-                                )
-                            }
-
-                            Surface(
-                                color = NovaObsidian,
-                                shape = RoundedCornerShape(6.dp),
-                                border = BorderStroke(1.dp, NovaOutlineSubtle),
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("REDIRECT URI", style = MaterialTheme.typography.labelSmall, color = NovaTextSecondary)
-                                        Text(
-                                            text = selectedRedirectUri,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = NovaCyanAccent,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            runCatching { clipboard.setText(AnnotatedString(selectedRedirectUri)) }
-                                                .onSuccess { copiedRedirectUri = true }
-                                        },
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("copy_roblox_redirect_uri"),
-                                    ) {
-                                        Icon(
-                                            imageVector = if (copiedRedirectUri) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                                            contentDescription = "Copy redirect URI",
-                                            tint = if (copiedRedirectUri) NovaEmerald else NovaTextSecondary,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
                             }
 
                             OutlinedTextField(
                                 value = robloxPlaceIdInput,
                                 onValueChange = { robloxPlaceIdInput = it },
-                                label = { Text("Target Place ID (Optional)") },
+                                label = { Text("Place ID (optional)") },
                                 placeholder = { Text("e.g. 1818") },
                                 singleLine = true,
-                                shape = RoundedCornerShape(6.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("roblox_place_id_input"),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedContainerColor = NovaObsidian,
                                     unfocusedContainerColor = NovaObsidian,
-                                    focusedBorderColor = NovaCyanAccent,
+                                    focusedBorderColor = NovaVioletPrimary,
                                 ),
                             )
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Button(
                                     onClick = { onStartRobloxOAuth(selectedRedirectUri, robloxPlaceIdInput) },
                                     enabled = !isConnectingRoblox,
-                                    shape = RoundedCornerShape(6.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = NovaVioletPrimary, contentColor = NovaOnViolet),
+                                    shape = RoundedCornerShape(99.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = NovaCyanAccent,
+                                        contentColor = NovaObsidian,
+                                    ),
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(48.dp)
                                         .testTag("authorize_roblox_oauth_button"),
                                 ) {
                                     if (isConnectingRoblox) {
-                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = NovaOnViolet, strokeWidth = 2.dp)
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            color = NovaObsidian,
+                                            strokeWidth = 2.dp,
+                                        )
                                         Spacer(Modifier.width(8.dp))
-                                        Text("LINKING...", style = MaterialTheme.typography.labelLarge)
+                                        Text("Connecting...", style = MaterialTheme.typography.labelLarge)
                                     } else {
                                         Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(6.dp))
                                         Text(
-                                            if (robloxLink.isConnected) "RE-AUTHORIZE" else "AUTHORIZE ROBLOX",
+                                            if (robloxLink.isConnected) "Reconnect Roblox" else "Sign in with Roblox",
                                             style = MaterialTheme.typography.labelLarge,
                                         )
                                     }
@@ -403,22 +314,38 @@ fun StudioConnectScreen(
                                 if (robloxLink.isConnected) {
                                     OutlinedButton(
                                         onClick = onDisconnectRoblox,
-                                        shape = RoundedCornerShape(6.dp),
+                                        shape = RoundedCornerShape(99.dp),
+                                        border = BorderStroke(1.dp, NovaOutline),
                                         modifier = Modifier
                                             .height(48.dp)
                                             .testTag("disconnect_roblox_button"),
                                     ) {
-                                        Icon(Icons.Rounded.LinkOff, contentDescription = "Disconnect Roblox")
+                                        Icon(Icons.Rounded.LinkOff, contentDescription = "Disconnect Roblox", tint = NovaTextPrimary)
                                     }
                                 }
                             }
 
                             if (robloxLink.isConnected && robloxLink.universeName.isNotBlank()) {
                                 Text(
-                                    text = "PLACE: ${robloxLink.universeName} (#${robloxLink.placeId})",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    text = "Active place: ${robloxLink.universeName} (#${robloxLink.placeId})",
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = NovaEmerald,
                                 )
+                            }
+
+                            OutlinedButton(
+                                onClick = onTestStudioConnection,
+                                enabled = !backendState.isRefreshing,
+                                shape = RoundedCornerShape(99.dp),
+                                border = BorderStroke(1.dp, NovaOutline),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("test_studio_connection_button"),
+                            ) {
+                                Icon(Icons.Rounded.Link, contentDescription = null, tint = NovaTextPrimary, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Test Studio connection", style = MaterialTheme.typography.labelLarge, color = NovaTextPrimary)
                             }
 
                             TextButton(
@@ -428,20 +355,95 @@ fun StudioConnectScreen(
                                 Icon(
                                     imageVector = if (showAdvancedRobloxOptions) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                                     contentDescription = null,
+                                    tint = NovaTextSecondary,
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Spacer(Modifier.width(4.dp))
-                                Text("MANUAL CALLBACK / USERNAME", style = MaterialTheme.typography.labelSmall, color = NovaCyanAccent)
+                                Text(
+                                    text = "More connection options",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = NovaTextSecondary,
+                                )
                             }
 
                             if (showAdvancedRobloxOptions) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    FilterChip(
+                                        selected = selectedRedirectUri == RobloxOAuthHelper.ROBLOX_REDIRECT_URI_APP,
+                                        onClick = { selectedRedirectUri = RobloxOAuthHelper.ROBLOX_REDIRECT_URI_APP },
+                                        label = { Text("App link", style = MaterialTheme.typography.labelMedium) },
+                                        shape = RoundedCornerShape(99.dp),
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = NovaVioletDeep,
+                                            selectedLabelColor = NovaVioletBright,
+                                        ),
+                                        modifier = Modifier.testTag("roblox_redirect_app_chip"),
+                                    )
+                                    FilterChip(
+                                        selected = selectedRedirectUri == RobloxOAuthHelper.ROBLOX_REDIRECT_URI_WEB,
+                                        onClick = { selectedRedirectUri = RobloxOAuthHelper.ROBLOX_REDIRECT_URI_WEB },
+                                        label = { Text("Web callback", style = MaterialTheme.typography.labelMedium) },
+                                        shape = RoundedCornerShape(99.dp),
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = NovaVioletDeep,
+                                            selectedLabelColor = NovaVioletBright,
+                                        ),
+                                        modifier = Modifier.testTag("roblox_redirect_web_chip"),
+                                    )
+                                }
+
+                                Surface(
+                                    color = NovaObsidian,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, NovaOutlineSubtle),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("Redirect URL", style = MaterialTheme.typography.labelSmall, color = NovaTextSecondary)
+                                            Text(
+                                                text = selectedRedirectUri,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = NovaTextPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                runCatching { clipboard.setText(AnnotatedString(selectedRedirectUri)) }
+                                                    .onSuccess { copiedRedirectUri = true }
+                                            },
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("copy_roblox_redirect_uri"),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (copiedRedirectUri) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                                                contentDescription = "Copy redirect URL",
+                                                tint = if (copiedRedirectUri) NovaEmerald else NovaTextSecondary,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                }
+
                                 OutlinedTextField(
                                     value = manualCallbackInput,
                                     onValueChange = { manualCallbackInput = it },
-                                    label = { Text("Callback URL or Code") },
+                                    label = { Text("Paste callback link or code") },
                                     placeholder = { Text("novaai://oauth/roblox?code=...") },
                                     singleLine = true,
-                                    shape = RoundedCornerShape(6.dp),
+                                    shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("roblox_manual_callback_input"),
@@ -459,21 +461,22 @@ fun StudioConnectScreen(
                                         }
                                     },
                                     enabled = manualCallbackInput.isNotBlank() && !isConnectingRoblox,
-                                    shape = RoundedCornerShape(6.dp),
+                                    shape = RoundedCornerShape(99.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(48.dp)
                                         .testTag("submit_manual_callback_button"),
                                 ) {
-                                    Text("COMPLETE CALLBACK", style = MaterialTheme.typography.labelLarge)
+                                    Text("Finish sign-in", style = MaterialTheme.typography.labelLarge)
                                 }
+
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedTextField(
                                         value = robloxUsernameInput,
                                         onValueChange = { robloxUsernameInput = it },
                                         label = { Text("Username") },
                                         singleLine = true,
-                                        shape = RoundedCornerShape(6.dp),
+                                        shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier
                                             .weight(1f)
                                             .testTag("roblox_username_input"),
@@ -485,43 +488,40 @@ fun StudioConnectScreen(
                                     OutlinedButton(
                                         onClick = { onConnectRoblox(robloxUsernameInput, robloxPlaceIdInput) },
                                         enabled = robloxUsernameInput.isNotBlank() && !isConnectingRoblox,
-                                        shape = RoundedCornerShape(6.dp),
+                                        shape = RoundedCornerShape(99.dp),
                                         modifier = Modifier
                                             .height(56.dp)
                                             .testTag("connect_roblox_button"),
                                     ) {
-                                        Text("VERIFY", style = MaterialTheme.typography.labelLarge)
+                                        Text("Verify", style = MaterialTheme.typography.labelLarge)
                                     }
                                 }
-                            }
-
-                            OutlinedButton(
-                                onClick = onTestStudioConnection,
-                                enabled = !backendState.isRefreshing,
-                                shape = RoundedCornerShape(6.dp),
-                                border = BorderStroke(1.dp, NovaCyanAccent.copy(alpha = 0.5f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("test_studio_connection_button"),
-                            ) {
-                                Icon(Icons.Rounded.Link, contentDescription = null, tint = NovaCyanAccent, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("TEST & PAIR BRIDGE", style = MaterialTheme.typography.labelLarge, color = NovaCyanAccent)
                             }
                         }
                     }
 
                     item {
-                        NovaDeckPanel(accentColor = NovaCyanAccent, borderColor = NovaOutline) {
+                        NovaDeckPanel {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("// BRIDGE TELEMETRY", style = MaterialTheme.typography.labelSmall, color = NovaCyanAccent)
-                                    Text("NOVA CONNECT Status", style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        text = "Studio bridge",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = NovaTextPrimary,
+                                    )
+                                    Text(
+                                        text = if (studioOnline) {
+                                            "Connected to ${backendState.status?.placeName}"
+                                        } else {
+                                            "Waiting for the Roblox Studio plugin."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = NovaTextSecondary,
+                                    )
                                 }
                                 IconButton(
                                     onClick = onRefreshTelemetry,
@@ -530,27 +530,19 @@ fun StudioConnectScreen(
                                         .testTag("refresh_studio_status_button"),
                                 ) {
                                     if (backendState.isRefreshing) {
-                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = NovaCyanAccent)
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp,
+                                            color = NovaVioletPrimary,
+                                        )
                                     } else {
-                                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh telemetry", tint = NovaTextPrimary)
+                                        Icon(
+                                            imageVector = Icons.Rounded.Refresh,
+                                            contentDescription = "Refresh status",
+                                            tint = NovaTextPrimary,
+                                        )
                                     }
                                 }
-                            }
-
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                val manifest = backendState.manifest
-                                NovaStatusBadge(
-                                    label = if (manifest?.reachable == true) "${manifest.engine} v${manifest.version}" else "CHECKING",
-                                    dotColor = if (manifest?.reachable == true) NovaEmerald else NovaAmber,
-                                )
-                                NovaStatusBadge(
-                                    label = if (studioOnline) "STUDIO: ${backendState.status?.placeName}" else "POLLING IDLE",
-                                    dotColor = if (studioOnline) NovaCyanAccent else NovaAmber,
-                                )
-                                NovaStatusBadge(label = "QUEUE: $queueCount", dotColor = NovaVioletBright)
                             }
 
                             backendState.error?.let { NovaErrorBanner(message = it) }
@@ -561,15 +553,23 @@ fun StudioConnectScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("AUTO-RECONNECT", style = MaterialTheme.typography.labelMedium, color = NovaTextPrimary)
-                                    Text("Poll plugin heartbeat every 10s", style = MaterialTheme.typography.bodySmall, color = NovaTextSecondary)
+                                    Text(
+                                        text = "Auto-reconnect",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = NovaTextPrimary,
+                                    )
+                                    Text(
+                                        text = "Check Studio connection every 10 seconds",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = NovaTextSecondary,
+                                    )
                                 }
                                 Switch(
                                     checked = backendState.autoReconnect,
                                     onCheckedChange = onToggleAutoReconnect,
                                     colors = SwitchDefaults.colors(
-                                        checkedThumbColor = NovaObsidian,
-                                        checkedTrackColor = NovaCyanAccent,
+                                        checkedThumbColor = NovaOnViolet,
+                                        checkedTrackColor = NovaVioletPrimary,
                                     ),
                                     modifier = Modifier.testTag("auto_reconnect_switch"),
                                 )
@@ -577,11 +577,12 @@ fun StudioConnectScreen(
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 OutlinedButton(
                                     onClick = onSyncWorkspace,
-                                    shape = RoundedCornerShape(6.dp),
+                                    shape = RoundedCornerShape(99.dp),
+                                    border = BorderStroke(1.dp, NovaOutline),
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(48.dp)
@@ -589,24 +590,31 @@ fun StudioConnectScreen(
                                 ) {
                                     Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("SYNC", style = MaterialTheme.typography.labelLarge)
+                                    Text("Sync workspace", style = MaterialTheme.typography.labelLarge)
                                 }
                                 Button(
                                     onClick = onAnalyzeStudioOps,
                                     enabled = studioAnalysisState !is UiState.Loading,
-                                    shape = RoundedCornerShape(6.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = NovaVioletPrimary, contentColor = NovaOnViolet),
+                                    shape = RoundedCornerShape(99.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = NovaVioletPrimary,
+                                        contentColor = NovaOnViolet,
+                                    ),
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(48.dp)
                                         .testTag("analyze_studio_ops_button"),
                                 ) {
                                     if (studioAnalysisState is UiState.Loading) {
-                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = NovaOnViolet, strokeWidth = 2.dp)
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            color = NovaOnViolet,
+                                            strokeWidth = 2.dp,
+                                        )
                                     } else {
                                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("AUDIT OPS", style = MaterialTheme.typography.labelLarge)
+                                        Text("Review activity", style = MaterialTheme.typography.labelLarge)
                                     }
                                 }
                             }
@@ -615,17 +623,17 @@ fun StudioConnectScreen(
                                 is UiState.Success -> {
                                     Surface(
                                         color = NovaObsidian,
-                                        shape = RoundedCornerShape(6.dp),
-                                        border = BorderStroke(1.dp, NovaCyanAccent.copy(alpha = 0.4f)),
+                                        shape = RoundedCornerShape(14.dp),
+                                        border = BorderStroke(1.dp, NovaOutlineSubtle),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .testTag("studio_analysis_result_card"),
                                     ) {
                                         Column(
-                                            modifier = Modifier.padding(12.dp),
+                                            modifier = Modifier.padding(14.dp),
                                             verticalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
-                                            Text("// STUDIO AUDIT", style = MaterialTheme.typography.labelSmall, color = NovaCyanAccent)
+                                            Text("Summary", style = MaterialTheme.typography.labelMedium, color = NovaVioletBright)
                                             Text(studioAnalysisState.data, style = MaterialTheme.typography.bodySmall, color = NovaTextPrimary)
                                         }
                                     }
@@ -639,13 +647,23 @@ fun StudioConnectScreen(
 
                 1 -> {
                     item {
-                        NovaDeckPanel(accentColor = NovaVioletPrimary, borderColor = NovaOutline) {
-                            Text("// DIRECT OPERATION DISPATCH", style = MaterialTheme.typography.labelSmall, color = NovaVioletBright)
+                        NovaDeckPanel {
+                            Text(
+                                text = "Run a Studio action",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = NovaTextPrimary,
+                            )
+                            Text(
+                                text = "Pick a preset or customize what you want to create in Roblox Studio.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NovaTextSecondary,
+                            )
+
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 AssistChip(
                                     onClick = {
@@ -655,8 +673,8 @@ fun StudioConnectScreen(
                                         className = "Part"
                                         payloadText = """{"Size":[160,10,160],"Position":[0,5,0],"Anchored":true,"Material":"Grass"}"""
                                     },
-                                    label = { Text("ISLAND", style = MaterialTheme.typography.labelSmall) },
-                                    shape = RoundedCornerShape(5.dp),
+                                    label = { Text("Island", style = MaterialTheme.typography.labelMedium) },
+                                    shape = RoundedCornerShape(99.dp),
                                 )
                                 AssistChip(
                                     onClick = {
@@ -671,8 +689,8 @@ fun StudioConnectScreen(
                                             eggFolder.Name = "EggSpawns"
                                         """.trimIndent()
                                     },
-                                    label = { Text("EGG SPAWN", style = MaterialTheme.typography.labelSmall) },
-                                    shape = RoundedCornerShape(5.dp),
+                                    label = { Text("Egg spawn", style = MaterialTheme.typography.labelMedium) },
+                                    shape = RoundedCornerShape(99.dp),
                                 )
                                 AssistChip(
                                     onClick = {
@@ -682,8 +700,8 @@ fun StudioConnectScreen(
                                         className = "ScreenGui"
                                         payloadText = """{"ResetOnSpawn":false,"Enabled":true}"""
                                     },
-                                    label = { Text("SHOP GUI", style = MaterialTheme.typography.labelSmall) },
-                                    shape = RoundedCornerShape(5.dp),
+                                    label = { Text("Shop UI", style = MaterialTheme.typography.labelMedium) },
+                                    shape = RoundedCornerShape(99.dp),
                                 )
                             }
 
@@ -691,30 +709,36 @@ fun StudioConnectScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 actions.forEach { action ->
+                                    val friendly = when (action) {
+                                        "create_or_update_script" -> "Script"
+                                        "create_instance" -> "Create object"
+                                        "set_properties" -> "Update properties"
+                                        else -> "Delete"
+                                    }
                                     FilterChip(
                                         selected = selectedAction == action,
                                         onClick = { selectedAction = action },
-                                        label = { Text(action, style = MaterialTheme.typography.labelSmall) },
-                                        shape = RoundedCornerShape(5.dp),
+                                        label = { Text(friendly, style = MaterialTheme.typography.labelMedium) },
+                                        shape = RoundedCornerShape(99.dp),
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = NovaVioletDeep,
-                                            selectedLabelColor = NovaCyanAccent,
+                                            selectedLabelColor = NovaVioletBright,
                                         ),
                                         modifier = Modifier.testTag("studio_action_$action"),
                                     )
                                 }
                             }
 
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 OutlinedTextField(
                                     value = targetPath,
                                     onValueChange = { targetPath = it },
-                                    label = { Text("Target Path") },
+                                    label = { Text("Location") },
                                     singleLine = true,
-                                    shape = RoundedCornerShape(6.dp),
+                                    shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("studio_target_path_input"),
@@ -728,7 +752,7 @@ fun StudioConnectScreen(
                                     onValueChange = { instanceName = it },
                                     label = { Text("Name") },
                                     singleLine = true,
-                                    shape = RoundedCornerShape(6.dp),
+                                    shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("studio_instance_name_input"),
@@ -742,9 +766,9 @@ fun StudioConnectScreen(
                             OutlinedTextField(
                                 value = className,
                                 onValueChange = { className = it },
-                                label = { Text("Roblox ClassName") },
+                                label = { Text("Type (e.g. Script, Part)") },
                                 singleLine = true,
-                                shape = RoundedCornerShape(6.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("studio_class_name_input"),
@@ -757,11 +781,11 @@ fun StudioConnectScreen(
                             OutlinedTextField(
                                 value = payloadText,
                                 onValueChange = { payloadText = it },
-                                label = { Text("Luau Source or JSON Properties") },
+                                label = { Text("Code or properties") },
                                 minLines = 5,
                                 maxLines = 10,
-                                shape = RoundedCornerShape(6.dp),
-                                textStyle = MaterialTheme.typography.labelMedium,
+                                shape = RoundedCornerShape(12.dp),
+                                textStyle = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("studio_payload_input"),
@@ -777,8 +801,11 @@ fun StudioConnectScreen(
                                     else onExecuteOperation(selectedAction, targetPath, instanceName, className, payloadText)
                                 },
                                 enabled = targetPath.isNotBlank() && instanceName.isNotBlank() && !backendState.isRefreshing,
-                                shape = RoundedCornerShape(6.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = NovaVioletPrimary, contentColor = NovaOnViolet),
+                                shape = RoundedCornerShape(99.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = NovaVioletPrimary,
+                                    contentColor = NovaOnViolet,
+                                ),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
@@ -786,12 +813,12 @@ fun StudioConnectScreen(
                             ) {
                                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("DISPATCH OPERATION", style = MaterialTheme.typography.labelLarge)
+                                Text("Run action", style = MaterialTheme.typography.labelLarge)
                             }
 
                             backendState.lastDispatch?.let { dispatch ->
                                 NovaCodeViewer(
-                                    title = "Response HTTP ${dispatch.httpCode}",
+                                    title = "Response (${dispatch.httpCode})",
                                     language = "json",
                                     code = dispatch.rawJson,
                                     copyTag = "copy_studio_response",
@@ -820,21 +847,21 @@ fun StudioConnectScreen(
 
                 3 -> {
                     item {
-                        NovaDeckPanel(accentColor = NovaCyanAccent, borderColor = NovaOutline) {
+                        NovaDeckPanel {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Icon(Icons.Rounded.Code, contentDescription = null, tint = NovaCyanAccent, modifier = Modifier.size(18.dp))
-                                Text("NOVA_CONNECT.server.lua (v2.0.0)", style = MaterialTheme.typography.labelLarge, color = NovaTextPrimary)
+                                Icon(Icons.Rounded.Code, contentDescription = null, tint = NovaVioletPrimary, modifier = Modifier.size(20.dp))
+                                Text("Studio plugin script", style = MaterialTheme.typography.titleLarge, color = NovaTextPrimary)
                             }
                             Text(
-                                text = "01  Roblox Studio → Plugins → Plugins Folder\n02  Save script as NOVA_CONNECT.server.lua (or build roblox-plugin/ with Rojo)\n03  Enable Allow HTTP Requests in Game Settings → Security\n04  Open CFG, enter HTTPS endpoint & Bearer token, then Save & Verify",
-                                style = MaterialTheme.typography.labelSmall,
+                                text = "1. Open Roblox Studio → Plugins → Plugins Folder\n2. Save this script as NOVA_CONNECT.server.lua\n3. Turn on Allow HTTP Requests in Game Settings → Security\n4. Open plugin settings, add your URL and token, then connect",
+                                style = MaterialTheme.typography.bodySmall,
                                 color = NovaTextSecondary,
                             )
                             NovaCodeViewer(
-                                title = "NOVA_CONNECT.server.lua • v2.0.0",
+                                title = "NOVA_CONNECT.server.lua",
                                 language = "luau",
                                 code = pluginSource,
                                 copyTag = "copy_studio_plugin_source",
@@ -845,40 +872,4 @@ fun StudioConnectScreen(
             }
         }
     }
-}
-
-@Composable
-private fun PipelineNode(
-    icon: ImageVector,
-    label: String,
-    state: String,
-    accent: Color,
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        Surface(
-            color = accent.copy(alpha = 0.12f),
-            shape = RoundedCornerShape(6.dp),
-            border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
-            modifier = Modifier.size(32.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(imageVector = icon, contentDescription = label, tint = accent, modifier = Modifier.size(17.dp))
-            }
-        }
-        Text(text = label, style = MaterialTheme.typography.labelSmall, color = NovaTextPrimary)
-        Text(text = state, style = MaterialTheme.typography.labelSmall, color = accent)
-    }
-}
-
-@Composable
-private fun PipelineConnector(active: Boolean) {
-    Box(
-        modifier = Modifier
-            .width(34.dp)
-            .height(2.dp)
-            .background(if (active) NovaEmerald else NovaOutline),
-    )
 }

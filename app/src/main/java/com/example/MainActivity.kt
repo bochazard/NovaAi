@@ -10,7 +10,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -35,18 +34,20 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Dashboard
-import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Dashboard
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -119,25 +120,20 @@ import com.example.ui.UiState
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.signOutUser
 import com.example.ui.components.NovaBrandMark
-import com.example.ui.components.novaBlueprintGrid
 import com.example.ui.screens.McpHubScreen
 import com.example.ui.screens.NovaEngineScreen
 import com.example.ui.screens.StudioConnectScreen
 import com.example.ui.screens.WorkspaceScreen
 import com.example.ui.theme.NovaAbyss
 import com.example.ui.theme.NovaAiTheme
-import com.example.ui.theme.NovaCyanAccent
 import com.example.ui.theme.NovaEmerald
 import com.example.ui.theme.NovaObsidian
 import com.example.ui.theme.NovaOnViolet
-import com.example.ui.theme.NovaOutline
 import com.example.ui.theme.NovaOutlineSubtle
 import com.example.ui.theme.NovaSurface
 import com.example.ui.theme.NovaSurfaceElevated
 import com.example.ui.theme.NovaTextPrimary
 import com.example.ui.theme.NovaTextSecondary
-import com.example.ui.theme.NovaVioletBright
-import com.example.ui.theme.NovaVioletDeep
 import com.example.ui.theme.NovaVioletPrimary
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -154,10 +150,8 @@ private const val ROUTE_MCP = "nova_mcp"
 private const val ROUTE_WORKSPACE = "nova_workspace"
 
 private data class NovaNavDestination(
-    val index: String,
     val route: String,
     val label: String,
-    val dockLabel: String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
     val testTag: String,
@@ -165,39 +159,31 @@ private data class NovaNavDestination(
 
 private val novaDestinations = listOf(
     NovaNavDestination(
-        index = "01",
         route = ROUTE_ENGINE,
-        label = "Command Deck",
-        dockLabel = "DECK",
-        selectedIcon = Icons.Rounded.Terminal,
-        unselectedIcon = Icons.Outlined.Terminal,
+        label = "Chat",
+        selectedIcon = Icons.Rounded.ChatBubble,
+        unselectedIcon = Icons.Outlined.ChatBubbleOutline,
         testTag = "nav_engine",
     ),
     NovaNavDestination(
-        index = "02",
         route = ROUTE_STUDIO,
-        label = "Studio Bridge",
-        dockLabel = "STUDIO",
-        selectedIcon = Icons.Rounded.Dashboard,
-        unselectedIcon = Icons.Outlined.Dashboard,
+        label = "Studio",
+        selectedIcon = Icons.Rounded.Widgets,
+        unselectedIcon = Icons.Outlined.Widgets,
         testTag = "nav_studio",
     ),
     NovaNavDestination(
-        index = "03",
         route = ROUTE_MCP,
-        label = "Tool Matrix",
-        dockLabel = "TOOLS",
-        selectedIcon = Icons.Rounded.GridView,
-        unselectedIcon = Icons.Outlined.GridView,
+        label = "Tools",
+        selectedIcon = Icons.Rounded.Extension,
+        unselectedIcon = Icons.Outlined.Extension,
         testTag = "nav_mcp",
     ),
     NovaNavDestination(
-        index = "04",
         route = ROUTE_WORKSPACE,
-        label = "Vault & Audit",
-        dockLabel = "VAULT",
-        selectedIcon = Icons.Rounded.Dns,
-        unselectedIcon = Icons.Outlined.Dns,
+        label = "Settings",
+        selectedIcon = Icons.Rounded.Settings,
+        unselectedIcon = Icons.Outlined.Settings,
         testTag = "nav_workspace",
     ),
 )
@@ -301,7 +287,7 @@ fun AppContent(
     } else if (standaloneEntered) {
         NovaAuthenticatedShell(
             currentUserId = "standalone_operator",
-            userEmail = "Local & AI Mode (No Cloud Sync)",
+            userEmail = "Local mode",
             firebaseReady = false,
             pendingOAuthUri = pendingOAuthUri,
             onConsumePendingOAuth = onConsumePendingOAuth,
@@ -405,15 +391,15 @@ private fun NovaAuthenticatedShell(
     val currentRoute = navBackStackEntry?.destination?.route ?: ROUTE_ENGINE
     LaunchedEffect(currentRoute, selectedMode) {
         val details = when (currentRoute) {
-            ROUTE_STUDIO -> "Studio Bridge"
-            ROUTE_MCP -> "Tool Matrix"
-            ROUTE_WORKSPACE -> "Vault & Audit"
-            else -> "Command Deck"
+            ROUTE_STUDIO -> "Studio"
+            ROUTE_MCP -> "Tools"
+            ROUTE_WORKSPACE -> "Settings"
+            else -> "Chat"
         }
         runCatching {
             DiscordRichPresence.update(
                 details = details,
-                state = "NOVA • ${selectedMode.shortLabel}",
+                state = "NOVA · ${selectedMode.shortLabel}",
             )
         }
     }
@@ -438,7 +424,12 @@ private fun NovaAuthenticatedShell(
     }
 
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    val linkOnline = backendState.status?.connected == true || backendState.manifest?.reachable == true
+    val headerTitle = when (currentRoute) {
+        ROUTE_STUDIO -> "Studio"
+        ROUTE_MCP -> "Tools"
+        ROUTE_WORKSPACE -> "Settings"
+        else -> activeProject?.name?.ifBlank { "NOVA" } ?: "NOVA"
+    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -459,18 +450,18 @@ private fun NovaAuthenticatedShell(
                             snackbarData = data,
                             containerColor = NovaSurfaceElevated,
                             contentColor = NovaTextPrimary,
-                            actionColor = NovaCyanAccent,
-                            shape = RoundedCornerShape(8.dp),
+                            actionColor = NovaVioletPrimary,
+                            shape = RoundedCornerShape(14.dp),
                         )
                     }
                 },
                 topBar = {
-                    NovaCommandHeader(
-                        activeProjectName = activeProject?.name.orEmpty().ifBlank { "WORKSPACE" },
-                        linkOnline = linkOnline,
+                    NovaCleanTopBar(
+                        title = headerTitle,
                         showDrawerButton = !useRail,
+                        showNewChat = currentRoute == ROUTE_ENGINE,
                         onOpenDrawer = { scope.launch { drawerState.open() } },
-                        onNewSession = {
+                        onNewChat = {
                             viewModel.startNewChatSession()
                             if (currentRoute != ROUTE_ENGINE) navigateTo(ROUTE_ENGINE)
                         },
@@ -478,7 +469,7 @@ private fun NovaAuthenticatedShell(
                 },
                 bottomBar = {
                     if (!useRail && !imeVisible) {
-                        NovaOrbitalDock(
+                        NovaCleanBottomBar(
                             currentRoute = currentRoute,
                             onSelect = navigateTo,
                         )
@@ -507,10 +498,10 @@ private fun NovaAuthenticatedShell(
                                             contentDescription = dest.label,
                                         )
                                     },
-                                    label = { Text(dest.dockLabel, style = MaterialTheme.typography.labelSmall) },
+                                    label = { Text(dest.label, style = MaterialTheme.typography.labelSmall) },
                                     colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = NovaCyanAccent,
-                                        selectedTextColor = NovaCyanAccent,
+                                        selectedIconColor = NovaTextPrimary,
+                                        selectedTextColor = NovaTextPrimary,
                                         unselectedIconColor = NovaTextSecondary,
                                         unselectedTextColor = NovaTextSecondary,
                                         indicatorColor = NovaSurfaceElevated,
@@ -591,111 +582,96 @@ private fun NovaAuthenticatedShell(
                 drawerContent = {
                     ModalDrawerSheet(
                         drawerContainerColor = NovaObsidian,
-                        drawerShape = RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp),
+                        drawerShape = RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp),
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .novaBlueprintGrid()
                                 .windowInsetsPadding(WindowInsets.statusBars)
-                                .padding(horizontal = 14.dp, vertical = 16.dp),
+                                .windowInsetsPadding(WindowInsets.navigationBars)
+                                .padding(horizontal = 16.dp, vertical = 18.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                            // Clean brand row
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.padding(horizontal = 4.dp),
                             ) {
-                                NovaBrandMark(sizeDp = 36)
-                                Column {
-                                    Text(
-                                        text = "NOVA // DECK",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = NovaTextPrimary,
-                                    )
-                                    Text(
-                                        text = "BUILD ${BuildConfig.VERSION_NAME} · GEMINI HELIUM",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = NovaCyanAccent,
-                                    )
-                                }
+                                NovaBrandMark(sizeDp = 30)
+                                Text(
+                                    text = "NOVA",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = NovaTextPrimary,
+                                )
                             }
 
+                            // Classic ChatGPT/Claude New Chat pill
                             Surface(
                                 onClick = {
                                     scope.launch { drawerState.close() }
                                     viewModel.startNewChatSession()
                                     navigateTo(ROUTE_ENGINE)
                                 },
-                                color = NovaVioletPrimary,
-                                shape = RoundedCornerShape(8.dp),
+                                color = NovaSurface,
+                                shape = RoundedCornerShape(99.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
                                     .testTag("drawer_new_chat_button"),
                             ) {
                                 Row(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = null, tint = NovaOnViolet)
-                                    Spacer(Modifier.width(6.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.EditNote,
+                                        contentDescription = null,
+                                        tint = NovaVioletPrimary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
                                     Text(
-                                        text = "NEW DIRECTIVE",
+                                        text = "New chat",
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = NovaOnViolet,
+                                        color = NovaTextPrimary,
                                     )
                                 }
                             }
 
-                            HorizontalDivider(color = NovaOutlineSubtle)
-
-                            Text(
-                                text = "// MODULES",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = NovaTextSecondary,
-                            )
-
-                            novaDestinations.forEach { dest ->
-                                val selected = currentRoute == dest.route
-                                Surface(
-                                    onClick = {
-                                        scope.launch { drawerState.close() }
-                                        navigateTo(dest.route)
-                                    },
-                                    color = if (selected) NovaSurfaceElevated else Color.Transparent,
-                                    shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (selected) NovaCyanAccent.copy(alpha = 0.45f) else Color.Transparent,
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .minimumInteractiveComponentSize()
-                                        .testTag(dest.testTag),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                novaDestinations.forEach { dest ->
+                                    val selected = currentRoute == dest.route
+                                    Surface(
+                                        onClick = {
+                                            scope.launch { drawerState.close() }
+                                            navigateTo(dest.route)
+                                        },
+                                        color = if (selected) NovaSurfaceElevated else Color.Transparent,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .minimumInteractiveComponentSize()
+                                            .testTag(dest.testTag),
                                     ) {
-                                        Text(
-                                            text = dest.index,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (selected) NovaCyanAccent else NovaTextSecondary,
-                                        )
-                                        Icon(
-                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                            contentDescription = dest.label,
-                                            tint = if (selected) NovaCyanAccent else NovaTextSecondary,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Text(
-                                            text = dest.label.uppercase(),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (selected) NovaTextPrimary else NovaTextSecondary,
-                                        )
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                                contentDescription = dest.label,
+                                                tint = if (selected) NovaTextPrimary else NovaTextSecondary,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                            Text(
+                                                text = dest.label,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                                color = if (selected) NovaTextPrimary else NovaTextSecondary,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -703,61 +679,51 @@ private fun NovaAuthenticatedShell(
                             HorizontalDivider(color = NovaOutlineSubtle)
 
                             Text(
-                                text = "// SAVED WORKSPACES",
+                                text = "Recent",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = NovaTextSecondary,
+                                modifier = Modifier.padding(horizontal = 12.dp),
                             )
 
                             val recentSessions = projectsList
                                 .sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
-                                .take(5)
+                                .take(6)
                             if (recentSessions.isEmpty()) {
                                 Text(
-                                    text = "No workspaces initialized yet.",
+                                    text = "Your conversations will appear here.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = NovaTextSecondary,
+                                    modifier = Modifier.padding(horizontal = 12.dp),
                                 )
                             } else {
-                                recentSessions.forEach { session ->
-                                    val isCurrent = session.id == selectedProjectId
-                                    Surface(
-                                        onClick = {
-                                            viewModel.selectProject(session.id)
-                                            scope.launch { drawerState.close() }
-                                            navigateTo(ROUTE_ENGINE)
-                                        },
-                                        color = if (isCurrent) NovaVioletDeep else NovaSurface,
-                                        shape = RoundedCornerShape(6.dp),
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (isCurrent) NovaVioletPrimary.copy(alpha = 0.6f) else NovaOutlineSubtle,
-                                        ),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("chat_history_${session.id}"),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    recentSessions.forEach { session ->
+                                        val isCurrent = session.id == selectedProjectId
+                                        Surface(
+                                            onClick = {
+                                                viewModel.selectProject(session.id)
+                                                scope.launch { drawerState.close() }
+                                                navigateTo(ROUTE_ENGINE)
+                                            },
+                                            color = if (isCurrent) NovaSurfaceElevated else Color.Transparent,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("chat_history_${session.id}"),
                                         ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(6.dp)
-                                                    .background(
-                                                        if (isCurrent) NovaEmerald else NovaOutline,
-                                                        RoundedCornerShape(1.5.dp),
-                                                    ),
-                                            )
-                                            Text(
-                                                text = session.name.ifBlank { "Untitled" },
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                                color = NovaTextPrimary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = session.name.ifBlank { "New chat" },
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = if (isCurrent) NovaTextPrimary else NovaTextSecondary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -765,28 +731,55 @@ private fun NovaAuthenticatedShell(
 
                             Spacer(Modifier.weight(1f))
 
-                            Surface(
-                                color = NovaSurface,
-                                shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, NovaOutlineSubtle),
-                                modifier = Modifier.fillMaxWidth(),
+                            HorizontalDivider(color = NovaOutlineSubtle)
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                val initial = userEmail.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "N"
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(NovaSurfaceElevated),
+                                    contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
-                                        text = if (firebaseReady) "CLOUD SYNC ACTIVE" else "LOCAL DECK MODE",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (firebaseReady) NovaEmerald else NovaCyanAccent,
+                                        text = initial,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = NovaTextPrimary,
                                     )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = userEmail.ifBlank { "Operator" },
+                                        text = userEmail.ifBlank { "Account" },
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = NovaTextSecondary,
+                                        color = NovaTextPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .background(
+                                                    if (firebaseReady) NovaEmerald else NovaVioletPrimary,
+                                                    CircleShape,
+                                                ),
+                                        )
+                                        Text(
+                                            text = if (firebaseReady) "Synced" else "Local",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = NovaTextSecondary,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -799,139 +792,108 @@ private fun NovaAuthenticatedShell(
 }
 
 /**
- * Original beveled top command bar — left brand mark + right workspace switcher & quick-new square.
+ * Calm, minimal top bar blending ChatGPT's centered selector with Claude's airy cleanliness.
  */
 @Composable
-private fun NovaCommandHeader(
-    activeProjectName: String,
-    linkOnline: Boolean,
+private fun NovaCleanTopBar(
+    title: String,
     showDrawerButton: Boolean,
+    showNewChat: Boolean,
     onOpenDrawer: () -> Unit,
-    onNewSession: () -> Unit,
+    onNewChat: () -> Unit,
 ) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(NovaObsidian)
-            .windowInsetsPadding(WindowInsets.statusBars),
+            .background(NovaAbyss)
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .height(56.dp)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(58.dp)
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        if (showDrawerButton) {
+            IconButton(
+                onClick = onOpenDrawer,
+                modifier = Modifier.testTag("drawer_menu_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Menu,
+                    contentDescription = "Open menu",
+                    tint = NovaTextPrimary,
+                )
+            }
+        } else {
+            Spacer(Modifier.size(48.dp))
+        }
+
+        Surface(
+            onClick = { if (showDrawerButton) onOpenDrawer() },
+            color = Color.Transparent,
+            shape = RoundedCornerShape(99.dp),
+            modifier = Modifier.minimumInteractiveComponentSize(),
         ) {
             Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                NovaBrandMark(sizeDp = 30)
-                Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                    Text(
-                        text = "NOVA",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = NovaTextPrimary,
-                    )
-                    Text(
-                        text = "SYS // v${BuildConfig.VERSION_NAME}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = NovaCyanAccent,
-                    )
-                }
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = NovaTextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 if (showDrawerButton) {
-                    Surface(
-                        onClick = onOpenDrawer,
-                        color = NovaSurface,
-                        shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, NovaOutline),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("drawer_menu_button"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .background(
-                                        if (linkOnline) NovaEmerald else NovaVioletBright,
-                                        RoundedCornerShape(1.5.dp),
-                                    ),
-                            )
-                            Text(
-                                text = activeProjectName.take(12).uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = NovaTextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = "Switch workspace",
-                                tint = NovaTextSecondary,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                    }
-                }
-
-                IconButton(
-                    onClick = onNewSession,
-                    modifier = Modifier.testTag("new_chat_action_button"),
-                ) {
-                    Surface(
-                        color = NovaVioletDeep,
-                        shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, NovaVioletPrimary.copy(alpha = 0.65f)),
-                        modifier = Modifier.size(34.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = "New directive session",
-                                tint = NovaVioletBright,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = NovaTextSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
             }
         }
-        HorizontalDivider(color = NovaOutlineSubtle)
+
+        if (showNewChat) {
+            IconButton(
+                onClick = onNewChat,
+                modifier = Modifier.testTag("new_chat_action_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.EditNote,
+                    contentDescription = "New chat",
+                    tint = NovaTextPrimary,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        } else {
+            Spacer(Modifier.size(48.dp))
+        }
     }
 }
 
 /**
- * Custom Orbital Dock — top glowing rail bar indicator (no Material oval pill!).
+ * Quiet, uncluttered bottom navigation bar with subtle rounded pill highlight.
  */
 @Composable
-private fun NovaOrbitalDock(
+private fun NovaCleanBottomBar(
     currentRoute: String,
     onSelect: (String) -> Unit,
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(NovaObsidian)
+            .background(NovaAbyss)
             .windowInsetsPadding(WindowInsets.navigationBars),
     ) {
-        HorizontalDivider(color = NovaOutline)
+        HorizontalDivider(color = NovaOutlineSubtle)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp),
+                .height(62.dp)
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             novaDestinations.forEach { dest ->
@@ -939,33 +901,34 @@ private fun NovaOrbitalDock(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(60.dp)
+                        .height(54.dp)
+                        .clip(RoundedCornerShape(14.dp))
                         .clickable { onSelect(dest.route) }
                         .testTag("bottom_${dest.testTag}"),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    // Active glowing top rail edge
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth(if (selected) 0.62f else 0f)
-                            .height(2.5.dp)
-                            .background(if (selected) NovaCyanAccent else Color.Transparent),
-                    )
                     Column(
-                        modifier = Modifier.align(Alignment.Center),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
-                        Icon(
-                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                            contentDescription = dest.label,
-                            tint = if (selected) NovaCyanAccent else NovaTextSecondary,
-                            modifier = Modifier.size(20.dp),
-                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(if (selected) NovaSurfaceElevated else Color.Transparent)
+                                .padding(horizontal = 14.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                contentDescription = dest.label,
+                                tint = if (selected) NovaTextPrimary else NovaTextSecondary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                         Text(
-                            text = dest.dockLabel,
+                            text = dest.label,
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             color = if (selected) NovaTextPrimary else NovaTextSecondary,
                             maxLines = 1,
                         )

@@ -3,6 +3,8 @@ package com.example.data.ai
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
+import com.example.data.audio.NovaSongNote
+import com.example.data.audio.NovaSongSpec
 import com.example.data.mcp.NovaMcpRegistry
 import com.example.security.ensureFirebaseInitialized
 import com.google.firebase.Firebase
@@ -162,8 +164,8 @@ class NovaFirebaseAiEngine(
                 append(projectContext.take(3000))
             }
             append("\n\n")
-            append(NovaMcpRegistry.assistantContext())
             append("\nTreat the MCP status above as authoritative live application state. When the user asks whether Rustudio, Roblox Studio, GitHub, or another MCP service is connected, answer from the listed connected server names and tool inventory. Do not confuse the NOVA CONNECT Roblox plugin bridge with an MCP server. If a server is connected but its tools require approval, say it is connected and explain the permission state; never say it is disconnected.")
+            append("\nWhen asked to compose, write, or generate a song, music track, or soundtrack, write complete lyrics and musical chords, and emit the complete song as a fenced code block with language ```nova-song containing valid JSON with title, genre, mood, tempoBpm, key, chords, melodyNotes, bassNotes, and lyrics so the interactive audio player and web preview can render it.")
         }
 
         val connectedTools = NovaMcpRegistry.availableTools().take(128)
@@ -286,6 +288,100 @@ class NovaFirebaseAiEngine(
                 else "Firebase AI returned an empty response. Check Firebase AI Logic and App Check setup."
             }
         }
+    }
+
+    suspend fun generateSong(
+        prompt: String,
+        genreHint: String = "",
+    ): NovaSongSpec {
+        val initialized = runCatching {
+            appContext?.let { ensureFirebaseInitialized(it) } ?: FirebaseApp.getInstance()
+        }.getOrNull()
+        check(initialized != null) {
+            "Firebase is not initialized in this process."
+        }
+
+        val songNoteSchema = Schema.obj(
+            properties = mapOf(
+                "pitch" to Schema.string("Note pitch e.g. C4, E4, G4, A4, B4, C5, D5, E5"),
+                "startBeat" to Schema.double("Start beat offset in beats from 0.0 to 16.0"),
+                "durationBeats" to Schema.double("Duration in beats e.g. 0.5, 1.0, 1.5, 2.0"),
+            ),
+            description = "Musical note specification with pitch and timing",
+        )
+
+        val songSchema = Schema.obj(
+            properties = mapOf(
+                "title" to Schema.string("Catchy creative song title"),
+                "genre" to Schema.string("Musical genre, e.g. Chill Lo-Fi, Synthwave, Cyberpunk, Acoustic Pop, Roblox Obby Jam"),
+                "mood" to Schema.string("Atmosphere or mood, e.g. Dreamy, Energetic, Uplifting, Nostalgic"),
+                "tempoBpm" to Schema.integer("Tempo in BPM from 60 to 180"),
+                "key" to Schema.string("Musical key signature e.g. A Minor, C Major, F Major, E Minor"),
+                "timeSignature" to Schema.string("Time signature, e.g. 4/4"),
+                "chords" to Schema.array(Schema.string("Chord name e.g. Am, F, C, G, Em, Dm"), "Sequence of 4 to 8 chords"),
+                "melodyNotes" to Schema.array(songNoteSchema, "Sequence of 8 to 20 melody lead notes"),
+                "bassNotes" to Schema.array(songNoteSchema, "Sequence of 4 to 8 bass notes in lower octave"),
+                "lyrics" to Schema.string("Complete poetic song lyrics formatted with [Verse 1], [Chorus], [Verse 2]"),
+                "description" to Schema.string("Short description of instruments and mood"),
+            ),
+            description = "Complete structured song composition",
+        )
+
+        val systemInstruction = """
+            You are NOVA Song Studio, an AI music composer. Compose a complete, beautiful musical track
+            matching the user's idea. Pick cohesive chords (e.g. Am - F - C - G or C - G - Am - F),
+            a melodic note sequence that harmonizes with those chords, smooth basslines, and creative poetic lyrics.
+            Always output clean structured JSON conforming to the schema.
+        """.trimIndent()
+
+        suspend fun runSongGeneration(modelName: String, level: ThinkingLevel): String {
+            val model = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+                modelName = modelName,
+                generationConfig = generationConfig {
+                    responseMimeType = "application/json"
+                    responseSchema = songSchema
+                    maxOutputTokens = 4096
+                    thinkingConfig = thinkingConfig {
+                        thinkingLevel = level
+                    }
+                },
+                systemInstruction = content { text(systemInstruction) },
+            )
+            val fullPrompt = buildString {
+                append("Compose a full song based on: $prompt")
+                if (genreHint.isNotBlank()) append(" (Genre style: $genreHint)")
+            }
+            val builder = StringBuilder()
+            model.generateContentStream(content { text(fullPrompt) }).collect { chunk ->
+                chunk.text?.let { builder.append(it) }
+            }
+            return builder.toString().trim()
+        }
+
+        val rawJson = try {
+            withTimeout(PRIMARY_TIMEOUT_MS) {
+                runSongGeneration(MODEL_NAME, ThinkingLevel.LOW)
+            }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Song generation timed out on $MODEL_NAME; falling over to $FAST_MODEL_NAME", e)
+            withTimeout(FALLBACK_TIMEOUT_MS) {
+                runSongGeneration(FAST_MODEL_NAME, ThinkingLevel.MINIMAL)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) throw e
+            Log.w(TAG, "Song generation transient failure on $MODEL_NAME; falling over to $FAST_MODEL_NAME", e)
+            withTimeout(FALLBACK_TIMEOUT_MS) {
+                runSongGeneration(FAST_MODEL_NAME, ThinkingLevel.MINIMAL)
+            }
+        }
+
+        return NovaSongSpec.fromJson(rawJson) ?: NovaSongSpec.defaultSample().copy(
+            title = prompt.take(30).ifBlank { "Nova Stellar Jam" },
+            description = "Composed by NOVA AI based on '$prompt'.",
+        )
     }
 
     private fun schemaToFirebase(element: kotlinx.serialization.json.JsonElement): Schema {

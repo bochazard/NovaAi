@@ -236,6 +236,35 @@ class NovaWorkspaceRepository(
         }
     }
 
+    suspend fun renameProject(
+        projectId: String,
+        newName: String,
+    ): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/projects/$projectId"
+        return try {
+            val uid = requireUserId()
+            require(projectId.isNotBlank()) { "Project ID is required." }
+            val cleanName = newName.trim().take(80)
+            require(cleanName.isNotEmpty()) { "Project name must not be empty." }
+
+            val docRef = db.collection("users").document(uid)
+                .collection("projects").document(projectId)
+            docPath = docRef.path
+            docRef.update(
+                mapOf(
+                    "name" to cleanName,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
     suspend fun deleteProject(projectId: String): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/projects/$projectId"
         return try {

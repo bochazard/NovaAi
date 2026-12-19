@@ -33,18 +33,15 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -67,13 +64,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -90,7 +85,6 @@ import com.example.ui.components.NovaRichMarkdownContent
 import com.example.ui.components.NovaSectionHeader
 import com.example.ui.components.NovaSegmentedBar
 import com.example.ui.components.NovaStatusBadge
-import com.example.ui.components.novaBlueprintGrid
 import com.example.ui.theme.NovaAbyss
 import com.example.ui.theme.NovaAmber
 import com.example.ui.theme.NovaCyanAccent
@@ -105,7 +99,6 @@ import com.example.ui.theme.NovaSurfaceElevated
 import com.example.ui.theme.NovaTextPrimary
 import com.example.ui.theme.NovaTextSecondary
 import com.example.ui.theme.NovaVioletBright
-import com.example.ui.theme.NovaVioletDeep
 import com.example.ui.theme.NovaVioletPrimary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -138,7 +131,6 @@ fun McpHubScreen(
     val registryRevision by NovaMcpRegistry.revision.collectAsStateWithLifecycle()
     val discoveryEnabled by NovaMcpRegistry.connectorDiscoveryEnabled.collectAsStateWithLifecycle()
     val mcpServers = remember(registryRevision, permissionRevision) { NovaMcpRegistry.allServers() }
-    val allToolsCount = remember(registryRevision, permissionRevision) { NovaMcpRegistry.allTools().size }
 
     LaunchedEffect(Unit) {
         NovaMcpRegistry.savedEndpoints(context).forEach { endpoint ->
@@ -150,7 +142,7 @@ fun McpHubScreen(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Throwable) {
-                    mcpError = "A saved MCP server needs re-authorization."
+                    mcpError = "A saved tool connection needs to sign in again."
                 }
             }
         }
@@ -177,7 +169,7 @@ fun McpHubScreen(
                 val endpoint = endpointRaw.trim()
                 val parsed = runCatching { Uri.parse(endpoint) }.getOrNull()
                 if (parsed == null || parsed.scheme !in setOf("https", "http") || parsed.host.isNullOrBlank()) {
-                    mcpError = "Enter a valid http:// or https:// MCP endpoint."
+                    mcpError = "Enter a valid http:// or https:// URL."
                     return@launch
                 }
                 val client = NovaMcpRegistry.clientFor(endpoint) ?: NovaMcpClient(endpoint)
@@ -200,10 +192,10 @@ fun McpHubScreen(
                         val authUri = runCatching { Uri.parse(authUrl) }.getOrNull()
                         if (authUri != null && authUri.scheme.equals("https", ignoreCase = true)) {
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, authUri)) }
-                                .onFailure { mcpError = "No browser app found for OAuth sign-in." }
-                                .onSuccess { mcpError = "Complete OAuth sign-in in your browser to link this server." }
+                                .onFailure { mcpError = "No browser app found to sign in." }
+                                .onSuccess { mcpError = "Finish signing in inside your browser to link this tool." }
                         } else {
-                            mcpError = "Server returned an invalid OAuth URL."
+                            mcpError = "That server returned an invalid sign-in link."
                         }
                     } else {
                         throw first
@@ -212,7 +204,7 @@ fun McpHubScreen(
             } catch (e: CancellationException) {
                 throw e
             } catch (error: Throwable) {
-                mcpError = error.message ?: "Failed to link MCP server."
+                mcpError = error.message ?: "Couldn't connect that tool."
             } finally {
                 mcpConnecting = false
             }
@@ -244,12 +236,12 @@ fun McpHubScreen(
             },
             onCopyUrl = {
                 runCatching { clipboard.setText(AnnotatedString(selectedServer.endpoint)) }
-                    .onSuccess { statusBanner = "ENDPOINT COPIED" }
+                    .onSuccess { statusBanner = "Link copied" }
             },
             onSetAllPolicy = { policy ->
                 NovaMcpRegistry.setServerPermission(selectedServer.endpoint, policy, context)
                 permissionRevision++
-                statusBanner = "POLICY UPDATED"
+                statusBanner = "Updated for all tools"
             },
             onCycleToolPolicy = { tool ->
                 val next = when (NovaMcpRegistry.permission(tool.exposedName)) {
@@ -275,81 +267,35 @@ fun McpHubScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .background(NovaAbyss)
-                .novaBlueprintGrid(),
-            contentPadding = PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .background(NovaAbyss),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item {
                 NovaSectionHeader(
-                    eyebrow = "MCP PROTOCOL",
-                    title = "Tool Matrix",
-                    icon = Icons.Rounded.Hub,
-                    accent = NovaCyanAccent,
+                    title = "Tools & connectors",
+                    subtitle = "Choose what NOVA can access and run for you.",
                     trailing = {
                         Button(
                             onClick = {
                                 mcpError = null
                                 showAddServerSheet = true
                             },
-                            shape = RoundedCornerShape(6.dp),
+                            shape = RoundedCornerShape(99.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = NovaVioletPrimary,
-                                contentColor = NovaOnViolet,
+                                containerColor = NovaCyanAccent,
+                                contentColor = NovaObsidian,
                             ),
                             modifier = Modifier
                                 .height(48.dp)
                                 .testTag("add_connector_button"),
                         ) {
-                            Icon(Icons.Rounded.Add, contentDescription = "Add MCP Server", modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Add, contentDescription = "Add connector", modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("ADD", style = MaterialTheme.typography.labelLarge)
+                            Text("Add", style = MaterialTheme.typography.labelLarge)
                         }
                     },
                 )
-            }
-
-            // 3-KPI Telemetry Matrix Strip
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    MatrixKpiTile("SERVERS", mcpServers.size.toString(), NovaVioletBright, Modifier.weight(1f))
-                    MatrixKpiTile("TOOLS", allToolsCount.toString(), NovaCyanAccent, Modifier.weight(1f))
-                    Surface(
-                        color = NovaSurface,
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, NovaOutlineSubtle),
-                        modifier = Modifier.weight(1.3f),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column {
-                                Text("AUTO-SCAN", style = MaterialTheme.typography.labelSmall, color = NovaTextSecondary)
-                                Text(
-                                    text = if (discoveryEnabled) "ON" else "OFF",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = if (discoveryEnabled) NovaEmerald else NovaTextSecondary,
-                                )
-                            }
-                            Switch(
-                                checked = discoveryEnabled,
-                                onCheckedChange = { NovaMcpRegistry.setConnectorDiscoveryEnabled(it, context) },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = NovaObsidian,
-                                    checkedTrackColor = NovaEmerald,
-                                ),
-                                modifier = Modifier.testTag("connector_discovery_switch"),
-                            )
-                        }
-                    }
-                }
             }
 
             if (mcpError != null) {
@@ -361,9 +307,13 @@ fun McpHubScreen(
                 }
             }
 
-            // Registered MCP Server Cards
             item {
-                Text("// REGISTERED NODES", style = MaterialTheme.typography.labelSmall, color = NovaCyanAccent)
+                Text(
+                    text = "Connected",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = NovaTextSecondary,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
             }
 
             items(mcpServers, key = { it.endpoint }) { server ->
@@ -371,10 +321,7 @@ fun McpHubScreen(
                     NovaMcpRegistry.allTools().count { it.serverLabel == server.endpoint }
                 }
                 val safeTag = server.name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_')
-                val accent = if (server.isBuiltIn) NovaVioletPrimary else NovaCyanAccent
                 NovaDeckPanel(
-                    accentColor = accent,
-                    borderColor = NovaOutline,
                     onClick = {
                         statusBanner = null
                         selectedEndpoint = server.endpoint
@@ -384,20 +331,19 @@ fun McpHubScreen(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Surface(
-                            color = accent.copy(alpha = 0.14f),
-                            shape = RoundedCornerShape(6.dp),
-                            border = BorderStroke(1.dp, accent.copy(alpha = 0.4f)),
-                            modifier = Modifier.size(34.dp),
+                            color = NovaSurfaceElevated,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.size(40.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = if (server.isBuiltIn) Icons.Rounded.AutoAwesome else Icons.Rounded.Hub,
+                                    imageVector = if (server.isBuiltIn) Icons.Rounded.AutoAwesome else Icons.Rounded.Extension,
                                     contentDescription = null,
-                                    tint = accent,
-                                    modifier = Modifier.size(18.dp),
+                                    tint = if (server.isBuiltIn) NovaVioletPrimary else NovaTextPrimary,
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                         }
@@ -414,51 +360,91 @@ fun McpHubScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 if (server.verified) {
-                                    Icon(Icons.Rounded.VerifiedUser, contentDescription = "Verified", tint = NovaEmerald, modifier = Modifier.size(14.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.VerifiedUser,
+                                        contentDescription = "Verified",
+                                        tint = NovaEmerald,
+                                        modifier = Modifier.size(15.dp),
+                                    )
                                 }
                             }
                             Text(
-                                text = if (server.isBuiltIn) "INTERNAL · NOVA & STUDIO" else "EXT · MCP ${server.protocolVersion}",
-                                style = MaterialTheme.typography.labelSmall,
+                                text = if (server.isBuiltIn) "Built-in · NOVA & Studio" else "External connector",
+                                style = MaterialTheme.typography.bodySmall,
                                 color = NovaTextSecondary,
                             )
                         }
                         Surface(
-                            color = NovaObsidian,
-                            shape = RoundedCornerShape(5.dp),
-                            border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+                            color = NovaSurfaceElevated,
+                            shape = RoundedCornerShape(99.dp),
                         ) {
                             Text(
-                                text = "${count}T",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = accent,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                text = "$count tools",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NovaTextPrimary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             )
                         }
                     }
                 }
             }
 
-            // Compact 2-Column Hardware Permission Bridges (NOT Claude's vertical list!)
             item {
-                Text("// DEVICE BRIDGES", style = MaterialTheme.typography.labelSmall, color = NovaCyanAccent)
+                NovaDeckPanel {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Auto-discover tools",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = NovaTextPrimary,
+                            )
+                            Text(
+                                text = "Suggest available tools automatically when chatting.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NovaTextSecondary,
+                            )
+                        }
+                        Switch(
+                            checked = discoveryEnabled,
+                            onCheckedChange = { NovaMcpRegistry.setConnectorDiscoveryEnabled(it, context) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = NovaOnViolet,
+                                checkedTrackColor = NovaVioletPrimary,
+                            ),
+                            modifier = Modifier.testTag("connector_discovery_switch"),
+                        )
+                    }
+                }
+            }
+
+            item {
+                Text(
+                    text = "Device access",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = NovaTextSecondary,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
                 Spacer(Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    HardwareBridgeTile(
+                    DeviceAccessTile(
                         icon = Icons.Outlined.NearMe,
-                        title = "LOCATION",
-                        subtitle = "System Settings",
+                        title = "Location",
+                        subtitle = "Manage in settings",
                         testTag = "device_location_settings",
                         onClick = ::openSystemAppSettings,
                         modifier = Modifier.weight(1f),
                     )
-                    HardwareBridgeTile(
+                    DeviceAccessTile(
                         icon = Icons.Outlined.CalendarToday,
-                        title = "CALENDAR",
-                        subtitle = "System Settings",
+                        title = "Calendar",
+                        subtitle = "Manage in settings",
                         testTag = "device_calendar_settings",
                         onClick = ::openSystemAppSettings,
                         modifier = Modifier.weight(1f),
@@ -466,11 +452,8 @@ fun McpHubScreen(
                 }
             }
 
-            // Collapsible Bridge Endpoint Binder
             item {
                 NovaDeckPanel(
-                    accentColor = if (manifestReachable) NovaEmerald else NovaAmber,
-                    borderColor = if (manifestReachable) NovaEmerald.copy(alpha = 0.45f) else NovaOutlineSubtle,
                     onClick = { showBridgeDiagnostics = !showBridgeDiagnostics },
                     modifier = Modifier.testTag("toggle_bridge_diagnostics"),
                 ) {
@@ -480,16 +463,20 @@ fun McpHubScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("// ENDPOINT BINDER", style = MaterialTheme.typography.labelSmall, color = if (manifestReachable) NovaEmerald else NovaAmber)
                             Text(
-                                text = if (manifestReachable) "Bridge Verified · Inspect Telemetry" else "Bind Endpoint & Run Ops Audit",
+                                text = "Custom bridge endpoint",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = NovaTextPrimary,
+                            )
+                            Text(
+                                text = if (manifestReachable) "Connected and verified" else "Check or update your bridge URL",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (manifestReachable) NovaEmerald else NovaTextSecondary,
                             )
                         }
                         Icon(
                             imageVector = if (showBridgeDiagnostics) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            contentDescription = "Toggle endpoint binder",
+                            contentDescription = "Toggle endpoint settings",
                             tint = NovaTextSecondary,
                         )
                     }
@@ -498,14 +485,14 @@ fun McpHubScreen(
 
             if (showBridgeDiagnostics) {
                 item {
-                    NovaDeckPanel(accentColor = NovaCyanAccent, borderColor = NovaOutline) {
+                    NovaDeckPanel {
                         OutlinedTextField(
                             value = endpointInput,
                             onValueChange = { endpointInput = it },
-                            label = { Text("MCP / Bridge Endpoint URL") },
+                            label = { Text("Endpoint URL") },
                             placeholder = { Text(DEFAULT_NOVA_BACKEND_URL) },
                             singleLine = true,
-                            shape = RoundedCornerShape(6.dp),
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("mcp_endpoint_input"),
@@ -517,21 +504,28 @@ fun McpHubScreen(
                         Button(
                             onClick = { onConnectPlugin(endpointInput.trim()) },
                             enabled = endpointInput.isNotBlank() && !isBusy,
-                            shape = RoundedCornerShape(6.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = NovaVioletPrimary, contentColor = NovaOnViolet),
+                            shape = RoundedCornerShape(99.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = NovaVioletPrimary,
+                                contentColor = NovaOnViolet,
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
                                 .testTag("connect_mcp_plugin_button"),
                         ) {
                             if (isBusy) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), color = NovaOnViolet, strokeWidth = 2.dp)
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    color = NovaOnViolet,
+                                    strokeWidth = 2.dp,
+                                )
                                 Spacer(Modifier.width(8.dp))
-                                Text("BINDING...", style = MaterialTheme.typography.labelLarge)
+                                Text("Connecting...", style = MaterialTheme.typography.labelLarge)
                             } else {
                                 Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("BIND & ANALYZE", style = MaterialTheme.typography.labelLarge)
+                                Text("Connect & check", style = MaterialTheme.typography.labelLarge)
                             }
                         }
 
@@ -540,12 +534,12 @@ fun McpHubScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             NovaStatusBadge(
-                                label = if (manifestReachable) "ONLINE" else "UNVERIFIED",
+                                label = if (manifestReachable) "Online" else "Unchecked",
                                 dotColor = if (manifestReachable) NovaEmerald else NovaAmber,
                             )
                             NovaStatusBadge(
-                                label = "QUEUE ${backendState.pullResult?.operationsCount ?: 0}",
-                                dotColor = NovaVioletBright,
+                                label = "${backendState.pullResult?.operationsCount ?: 0} queued",
+                                dotColor = NovaVioletPrimary,
                             )
                             if (robloxLink.isConnected) {
                                 NovaStatusBadge(label = "@${robloxLink.username}", dotColor = NovaEmerald)
@@ -553,15 +547,19 @@ fun McpHubScreen(
                         }
 
                         when (studioAnalysisState) {
-                            is UiState.Loading -> CircularProgressIndicator(modifier = Modifier.size(18.dp), color = NovaCyanAccent, strokeWidth = 2.dp)
+                            is UiState.Loading -> CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = NovaVioletPrimary,
+                                strokeWidth = 2.dp,
+                            )
                             is UiState.Success -> {
                                 Surface(
                                     color = NovaObsidian,
-                                    shape = RoundedCornerShape(6.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     border = BorderStroke(1.dp, NovaOutlineSubtle),
                                     modifier = Modifier.testTag("mcp_ai_analysis_card"),
                                 ) {
-                                    Box(modifier = Modifier.padding(12.dp)) {
+                                    Box(modifier = Modifier.padding(14.dp)) {
                                         NovaRichMarkdownContent(content = studioAnalysisState.data)
                                     }
                                 }
@@ -569,13 +567,14 @@ fun McpHubScreen(
                             is UiState.Error -> NovaErrorBanner(message = studioAnalysisState.message)
                             null -> OutlinedButton(
                                 onClick = onAnalyzeOperations,
-                                shape = RoundedCornerShape(6.dp),
+                                shape = RoundedCornerShape(99.dp),
+                                border = BorderStroke(1.dp, NovaOutline),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
                                     .testTag("analyze_current_ops_button"),
                             ) {
-                                Text("ANALYZE OPERATIONS", style = MaterialTheme.typography.labelLarge)
+                                Text("Review activity", style = MaterialTheme.typography.labelLarge)
                             }
                         }
                     }
@@ -587,24 +586,28 @@ fun McpHubScreen(
     if (showAddServerSheet) {
         ModalBottomSheet(
             onDismissRequest = { if (!mcpConnecting) showAddServerSheet = false },
-            containerColor = NovaSurface,
-            shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
+            containerColor = NovaSurfaceElevated,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text("// ADD MCP SERVER", style = MaterialTheme.typography.labelSmall, color = NovaCyanAccent)
-                Text("Mount External Tool Node", style = MaterialTheme.typography.titleLarge)
+                Text("Add a connector", style = MaterialTheme.typography.headlineSmall, color = NovaTextPrimary)
+                Text(
+                    text = "Paste the HTTPS link for any compatible tool server.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NovaTextSecondary,
+                )
                 OutlinedTextField(
                     value = universalEndpoint,
                     onValueChange = { universalEndpoint = it },
-                    label = { Text("Streamable HTTP MCP URL") },
+                    label = { Text("Server URL") },
                     placeholder = { Text("https://server.example/mcp") },
                     singleLine = true,
-                    shape = RoundedCornerShape(6.dp),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("universal_mcp_endpoint"),
@@ -613,15 +616,25 @@ fun McpHubScreen(
                 Button(
                     onClick = { connectOrReconnectExternal(universalEndpoint, closeSheetOnSuccess = true) },
                     enabled = (universalEndpoint.startsWith("https://") || universalEndpoint.startsWith("http://")) && !mcpConnecting,
-                    shape = RoundedCornerShape(6.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = NovaVioletPrimary, contentColor = NovaOnViolet),
+                    shape = RoundedCornerShape(99.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NovaVioletPrimary,
+                        contentColor = NovaOnViolet,
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
                         .testTag("confirm_add_connector_button"),
                 ) {
-                    if (mcpConnecting) CircularProgressIndicator(modifier = Modifier.size(18.dp), color = NovaOnViolet, strokeWidth = 2.dp)
-                    else Text("CONNECT NODE", style = MaterialTheme.typography.labelLarge)
+                    if (mcpConnecting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = NovaOnViolet,
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Text("Connect", style = MaterialTheme.typography.labelLarge)
+                    }
                 }
                 Spacer(Modifier.height(14.dp))
             }
@@ -630,25 +643,7 @@ fun McpHubScreen(
 }
 
 @Composable
-private fun MatrixKpiTile(label: String, value: String, accent: Color, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        color = NovaSurface,
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, NovaOutlineSubtle),
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(text = label, style = MaterialTheme.typography.labelSmall, color = NovaTextSecondary)
-            Text(text = value, style = MaterialTheme.typography.headlineSmall, color = accent, fontWeight = FontWeight.Bold)
-        }
-    }
-}
-
-@Composable
-private fun HardwareBridgeTile(
+private fun DeviceAccessTile(
     icon: ImageVector,
     title: String,
     subtitle: String,
@@ -659,20 +654,20 @@ private fun HardwareBridgeTile(
     Surface(
         onClick = onClick,
         color = NovaSurface,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, NovaOutlineSubtle),
         modifier = modifier.testTag(testTag),
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(imageVector = icon, contentDescription = title, tint = NovaCyanAccent, modifier = Modifier.size(18.dp))
+                Icon(imageVector = icon, contentDescription = title, tint = NovaVioletBright, modifier = Modifier.size(20.dp))
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                     contentDescription = "Open settings",
@@ -680,15 +675,12 @@ private fun HardwareBridgeTile(
                     modifier = Modifier.size(14.dp),
                 )
             }
-            Text(text = title, style = MaterialTheme.typography.labelLarge, color = NovaTextPrimary)
+            Text(text = title, style = MaterialTheme.typography.titleSmall, color = NovaTextPrimary)
             Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = NovaTextSecondary)
         }
     }
 }
 
-/**
- * Technical Server Inspector View with direct 3-segment global policy bar (no Claude "Set all tools >" clone!).
- */
 @Composable
 private fun ToolServerInspectorView(
     server: NovaMcpRegistry.Server,
@@ -713,16 +705,15 @@ private fun ToolServerInspectorView(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(NovaAbyss)
-            .novaBlueprintGrid(),
-        contentPadding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .background(NovaAbyss),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 IconButton(
                     onClick = onBack,
@@ -733,8 +724,18 @@ private fun ToolServerInspectorView(
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = NovaTextPrimary)
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("// ${if (server.isBuiltIn) "INTERNAL NODE" else "EXTERNAL NODE"}", style = MaterialTheme.typography.labelSmall, color = NovaCyanAccent)
-                    Text(server.name, style = MaterialTheme.typography.titleLarge, color = NovaTextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        text = server.name,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = NovaTextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "${tools.size} available tools",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NovaTextSecondary,
+                    )
                 }
                 IconButton(
                     onClick = onRefresh,
@@ -743,17 +744,14 @@ private fun ToolServerInspectorView(
                         .minimumInteractiveComponentSize()
                         .testTag("connector_refresh_button"),
                 ) {
-                    if (isBusy) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = NovaCyanAccent)
+                    if (isBusy) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = NovaVioletPrimary)
                     else Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = NovaTextPrimary)
                 }
             }
         }
 
         item {
-            NovaDeckPanel(
-                accentColor = if (server.verified) NovaEmerald else NovaAmber,
-                borderColor = NovaOutline,
-            ) {
+            NovaDeckPanel {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -762,29 +760,29 @@ private fun ToolServerInspectorView(
                         imageVector = if (server.verified) Icons.Rounded.VerifiedUser else Icons.Rounded.WarningAmber,
                         contentDescription = null,
                         tint = if (server.verified) NovaEmerald else NovaAmber,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                     Text(
-                        text = if (server.verified) "VERIFIED NODE · ${tools.size} CAPABILITIES" else "UNVERIFIED EXTERNAL NODE",
-                        style = MaterialTheme.typography.labelSmall,
+                        text = if (server.verified) "Verified connector" else "Unverified external server",
+                        style = MaterialTheme.typography.labelMedium,
                         color = if (server.verified) NovaEmerald else NovaAmber,
                     )
                 }
                 Surface(
                     color = NovaObsidian,
-                    shape = RoundedCornerShape(6.dp),
+                    shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, NovaOutlineSubtle),
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = server.endpoint,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = NovaCyanAccent,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NovaTextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
@@ -795,7 +793,7 @@ private fun ToolServerInspectorView(
                                 .minimumInteractiveComponentSize()
                                 .testTag("copy_connector_url"),
                         ) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy endpoint", tint = NovaTextSecondary, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy URL", tint = NovaTextSecondary, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -803,16 +801,15 @@ private fun ToolServerInspectorView(
         }
 
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(Icons.Rounded.Shield, contentDescription = null, tint = NovaVioletBright, modifier = Modifier.size(14.dp))
-                    Text("// BATCH POLICY (TAP TOOL TO CYCLE)", style = MaterialTheme.typography.labelSmall, color = NovaVioletBright)
-                }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Permission for all tools",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = NovaTextSecondary,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
                 NovaSegmentedBar(
-                    tabs = listOf("ALLOW ALL", "ASK ALL", "BLOCK ALL"),
+                    tabs = listOf("Allow", "Ask", "Block"),
                     selectedIndex = selectedGlobalIdx,
                     onSelect = { idx ->
                         val p = when (idx) {
@@ -829,20 +826,23 @@ private fun ToolServerInspectorView(
 
         if (!statusMessage.isNullOrBlank()) {
             item {
-                Text(statusMessage, style = MaterialTheme.typography.labelSmall, color = NovaCyanAccent)
+                Text(
+                    text = statusMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NovaVioletBright,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
             }
         }
 
         items(tools, key = { it.exposedName }) { tool ->
             val perm = NovaMcpRegistry.permission(tool.exposedName)
             val (badgeLabel, badgeColor) = when (perm) {
-                NovaMcpRegistry.Permission.ALWAYS_ALLOW -> "ALLOW" to NovaEmerald
-                NovaMcpRegistry.Permission.NEEDS_APPROVAL -> "ASK" to NovaAmber
-                NovaMcpRegistry.Permission.BLOCKED -> "BLOCK" to NovaRoseError
+                NovaMcpRegistry.Permission.ALWAYS_ALLOW -> "Allow" to NovaEmerald
+                NovaMcpRegistry.Permission.NEEDS_APPROVAL -> "Ask" to NovaAmber
+                NovaMcpRegistry.Permission.BLOCKED -> "Block" to NovaRoseError
             }
             NovaDeckPanel(
-                accentColor = badgeColor,
-                borderColor = NovaOutlineSubtle,
                 onClick = { onCycleToolPolicy(tool) },
                 modifier = Modifier.testTag("mcp_tool_card_${tool.exposedName}"),
             ) {
@@ -853,7 +853,7 @@ private fun ToolServerInspectorView(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(tool.displayTitle, style = MaterialTheme.typography.titleSmall, color = NovaTextPrimary)
-                        Text(tool.remoteName, style = MaterialTheme.typography.labelSmall, color = NovaTextSecondary)
+                        Text(tool.remoteName, style = MaterialTheme.typography.bodySmall, color = NovaTextSecondary)
                     }
                     NovaStatusBadge(label = badgeLabel, dotColor = badgeColor)
                 }
@@ -864,14 +864,14 @@ private fun ToolServerInspectorView(
             item {
                 OutlinedButton(
                     onClick = onDisconnect,
-                    shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(1.dp, NovaRoseError.copy(alpha = 0.6f)),
+                    shape = RoundedCornerShape(99.dp),
+                    border = BorderStroke(1.dp, NovaRoseError.copy(alpha = 0.5f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
                         .testTag("disconnect_connector_button"),
                 ) {
-                    Text("DISCONNECT NODE", style = MaterialTheme.typography.labelLarge, color = NovaRoseError)
+                    Text("Disconnect", style = MaterialTheme.typography.labelLarge, color = NovaRoseError)
                 }
             }
         }

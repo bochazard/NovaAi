@@ -380,4 +380,32 @@ class ExampleRobolectricTest {
         val (secondSecret, _) = com.example.security.readAppCheckSecrets(context)
         assertEquals(firstSecret, secondSecret)
     }
+
+    @Test
+    fun `auto rename new chat titles and song synthesis work cleanly`() {
+        assertEquals("hello", com.example.ui.NovaEcosystemViewModel.deriveChatTitle("hello"))
+        assertEquals("hello world", com.example.ui.NovaEcosystemViewModel.deriveChatTitle("hello world"))
+        assertEquals("New Chat", com.example.ui.NovaEcosystemViewModel.deriveChatTitle(""))
+        assertEquals("New Chat", com.example.ui.NovaEcosystemViewModel.deriveChatTitle("   "))
+        val longPrompt = "Build a futuristic cyberpunk skyscraper in Roblox Studio with neon point lights and elevators"
+        val derived = com.example.ui.NovaEcosystemViewModel.deriveChatTitle(longPrompt)
+        assertTrue(derived.length <= 36)
+        assertTrue(derived.startsWith("Build a futuristic"))
+
+        val sampleSong = com.example.data.audio.NovaSongSpec.defaultSample()
+        assertEquals("Neon Horizon", sampleSong.title)
+        assertEquals("Synthwave", sampleSong.genre)
+        assertEquals(120, sampleSong.bpm)
+        assertTrue(sampleSong.notes.isNotEmpty())
+        assertTrue(sampleSong.toWebPreviewUri().startsWith("https://bochazard.github.io/NovaAi/#song="))
+
+        val pcm = com.example.data.audio.NovaSongAudioPlayer.synthesizePcmSamples(sampleSong)
+        assertTrue(pcm.isNotEmpty())
+        assertEquals(0, pcm.size % 2) // 16-bit PCM bytes are even
+
+        val parsed = com.example.data.audio.NovaSongSpec.fromJson(sampleSong.toJsonString())
+        assertEquals(sampleSong.title, parsed?.title)
+        assertEquals(sampleSong.genre, parsed?.genre)
+        assertEquals(sampleSong.bpm, parsed?.bpm)
+    }
 }

@@ -26,7 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.CloudDone
@@ -43,7 +43,6 @@ import androidx.compose.material.icons.rounded.WebAsset
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,11 +62,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,25 +72,23 @@ import com.example.data.model.NovaAuditLog
 import com.example.data.model.NovaMessage
 import com.example.data.model.NovaProject
 import com.example.ui.BackendState
-
-// Scoped Obsidian-Purple & Luminous Violet palette matching NovaStudioPluginTemplate.kt
-private val PluginBgDeep = Color(0xFF0B0816)
-private val PluginBgBase = Color(0xFF100B20)
-private val PluginSurface = Color(0xFF18112E)
-private val PluginSurfaceAlt = Color(0xFF21183E)
-private val PluginStroke = Color(0xFF5C3FA8)
-private val PluginStrokeSubtle = Color(0xFF382766)
-private val PluginVioletPrimary = Color(0xFF9333EA)
-private val PluginVioletBright = Color(0xFFC084FC)
-private val PluginVioletSoft = Color(0xFFA855F7)
-private val PluginVioletDark = Color(0xFF441D80)
-private val PluginCyan = Color(0xFF8BD3FF)
-private val PluginEmerald = Color(0xFF4ADE80)
-private val PluginAmber = Color(0xFFFBBF24)
-private val PluginRose = Color(0xFFFB7185)
-private val PluginTextPrimary = Color(0xFFF4F0FF)
-private val PluginTextSecondary = Color(0xFFBAAEDC)
-private val PluginTextMuted = Color(0xFF8678AC)
+import com.example.ui.components.NovaBrandMark
+import com.example.ui.theme.NovaAbyss
+import com.example.ui.theme.NovaAmber
+import com.example.ui.theme.NovaCyanAccent
+import com.example.ui.theme.NovaEmerald
+import com.example.ui.theme.NovaObsidian
+import com.example.ui.theme.NovaOnViolet
+import com.example.ui.theme.NovaOutline
+import com.example.ui.theme.NovaOutlineSubtle
+import com.example.ui.theme.NovaRoseError
+import com.example.ui.theme.NovaSurface
+import com.example.ui.theme.NovaSurfaceBright
+import com.example.ui.theme.NovaSurfaceElevated
+import com.example.ui.theme.NovaTextPrimary
+import com.example.ui.theme.NovaTextSecondary
+import com.example.ui.theme.NovaVioletBright
+import com.example.ui.theme.NovaVioletPrimary
 
 private enum class PluginPreviewTab(val label: String, val tag: String) {
     CHAT("Chat", "plugin_preview_tab_chat"),
@@ -131,25 +126,25 @@ fun NovaStudioPluginPreviewCard(
     val isConnected = studioStatus?.connected == true
     val pendingQueue = backendState.pullResult?.operationsCount ?: studioStatus?.pendingOperations ?: 0
     val statusDotColor = when {
-        backendState.isRefreshing -> PluginAmber
-        isConnected -> PluginEmerald
-        backendState.error != null -> PluginRose
-        else -> PluginAmber
+        backendState.isRefreshing -> NovaAmber
+        isConnected -> NovaEmerald
+        backendState.error != null -> NovaRoseError
+        else -> NovaAmber
     }
     val statusText = when {
-        backendState.isRefreshing -> "Connecting to NOVA backend..."
-        isConnected -> "Connected • ${studioStatus?.placeName?.ifBlank { "Studio" } ?: "Studio"}"
-        backendState.error != null -> "Bridge offline • Tap to retry"
-        else -> "Standby • Ready for One-Click Connect"
+        backendState.isRefreshing -> "Connecting to Studio..."
+        isConnected -> "Connected · ${studioStatus?.placeName?.ifBlank { "Studio" } ?: "Studio"}"
+        backendState.error != null -> "Offline · Tap Connect to retry"
+        else -> "Ready to connect"
     }
 
     val quickTools = remember(onExecuteOperation, onSyncWorkspace, onRefreshTelemetry) {
         listOf(
             QuickToolTrigger(
                 id = "server_script",
-                title = "Server Script",
+                title = "Server script",
                 subtitle = "ServerScriptService",
-                accent = PluginVioletBright,
+                accent = NovaVioletBright,
                 icon = Icons.Rounded.Code,
                 onClick = {
                     onExecuteOperation(
@@ -163,9 +158,9 @@ fun NovaStudioPluginPreviewCard(
             ),
             QuickToolTrigger(
                 id = "local_script",
-                title = "Local Script",
+                title = "Local script",
                 subtitle = "StarterPlayerScripts",
-                accent = PluginVioletSoft,
+                accent = NovaVioletPrimary,
                 icon = Icons.Rounded.Terminal,
                 onClick = {
                     onExecuteOperation(
@@ -179,9 +174,9 @@ fun NovaStudioPluginPreviewCard(
             ),
             QuickToolTrigger(
                 id = "remote_event",
-                title = "Remote Event",
+                title = "Remote event",
                 subtitle = "ReplicatedStorage",
-                accent = PluginCyan,
+                accent = NovaCyanAccent,
                 icon = Icons.Rounded.Bolt,
                 onClick = {
                     onExecuteOperation(
@@ -195,9 +190,9 @@ fun NovaStudioPluginPreviewCard(
             ),
             QuickToolTrigger(
                 id = "violet_part",
-                title = "Violet Part",
-                subtitle = "Workspace Anchor",
-                accent = PluginVioletPrimary,
+                title = "Beacon part",
+                subtitle = "Workspace anchor",
+                accent = NovaVioletPrimary,
                 icon = Icons.Rounded.ViewInAr,
                 onClick = {
                     onExecuteOperation(
@@ -211,9 +206,9 @@ fun NovaStudioPluginPreviewCard(
             ),
             QuickToolTrigger(
                 id = "screengui_shell",
-                title = "ScreenGui Shell",
-                subtitle = "StarterGui HUD",
-                accent = PluginVioletBright,
+                title = "ScreenGui HUD",
+                subtitle = "StarterGui",
+                accent = NovaVioletBright,
                 icon = Icons.Rounded.WebAsset,
                 onClick = {
                     onExecuteOperation(
@@ -227,9 +222,9 @@ fun NovaStudioPluginPreviewCard(
             ),
             QuickToolTrigger(
                 id = "point_light",
-                title = "PointLight",
-                subtitle = "On selection / WS",
-                accent = PluginAmber,
+                title = "Point light",
+                subtitle = "Workspace",
+                accent = NovaAmber,
                 icon = Icons.Rounded.Lightbulb,
                 onClick = {
                     onExecuteOperation(
@@ -243,17 +238,17 @@ fun NovaStudioPluginPreviewCard(
             ),
             QuickToolTrigger(
                 id = "sync_snapshot",
-                title = "Sync Snapshot",
-                subtitle = "Push Explorer tree",
-                accent = PluginEmerald,
+                title = "Sync explorer",
+                subtitle = "Push snapshot",
+                accent = NovaEmerald,
                 icon = Icons.Rounded.Sync,
                 onClick = onSyncWorkspace,
             ),
             QuickToolTrigger(
                 id = "pull_queue",
-                title = "Pull Queue",
-                subtitle = "Fetch backend ops",
-                accent = PluginCyan,
+                title = "Check queue",
+                subtitle = "Fetch pending",
+                accent = NovaTextPrimary,
                 icon = Icons.Rounded.Download,
                 onClick = onRefreshTelemetry,
             ),
@@ -264,250 +259,213 @@ fun NovaStudioPluginPreviewCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("studio_plugin_preview_card"),
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.2.dp, PluginStroke.copy(alpha = 0.75f)),
-        color = PluginBgDeep,
-        shadowElevation = 6.dp,
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, NovaOutlineSubtle),
+        color = NovaSurface,
     ) {
         Column(
-            modifier = Modifier
-                .background(Brush.linearGradient(listOf(PluginBgBase, PluginBgDeep)))
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Window Header & Brand Bar
+            // Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    NovaBrandMark(sizeDp = 34)
+                    Column {
+                        Text(
+                            text = "NOVA Connect preview",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = NovaTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "How the Studio plugin looks & works",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NovaTextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = { showSettings = !showSettings },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("plugin_preview_cfg_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = "Plugin settings",
+                        tint = if (showSettings) NovaVioletBright else NovaTextSecondary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
+            // Status strip
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = PluginSurface,
-                border = BorderStroke(1.dp, PluginStroke.copy(alpha = 0.5f)),
+                color = NovaObsidian,
+                border = BorderStroke(1.dp, NovaOutlineSubtle),
             ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Brush.linearGradient(listOf(PluginVioletBright, PluginVioletPrimary))),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = "N",
-                                    color = PluginTextPrimary,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.ExtraBold,
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = "NOVA CONNECT • Studio Plugin",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = PluginTextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = "DockWidget Preview • v1.0.0 • Purple/Violet Theme",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = PluginVioletBright,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-
-                        IconButton(
-                            onClick = { showSettings = !showSettings },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("plugin_preview_cfg_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = "Toggle plugin preview settings",
-                                tint = if (showSettings) PluginVioletBright else PluginTextSecondary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
-
-                    // One-Click Connection Status Bar
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = PluginBgDeep,
-                        border = BorderStroke(1.dp, statusDotColor.copy(alpha = 0.4f)),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(9.dp)
-                                        .clip(CircleShape)
-                                        .background(statusDotColor),
-                                )
-                                Text(
-                                    text = statusText,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = PluginTextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(99.dp),
-                                color = PluginVioletDark,
-                                border = BorderStroke(1.dp, PluginStroke.copy(alpha = 0.6f)),
-                            ) {
-                                Text(
-                                    text = "Q:$pendingQueue",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = PluginVioletBright,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    // One-Click Connect CTA Row
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f),
                     ) {
-                        Button(
-                            onClick = onTestStudioConnection,
-                            enabled = !backendState.isRefreshing,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = PluginVioletPrimary,
-                                contentColor = PluginTextPrimary,
-                                disabledContainerColor = PluginVioletDark,
-                            ),
+                        Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("plugin_preview_one_click_connect"),
-                        ) {
-                            if (backendState.isRefreshing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    color = PluginTextPrimary,
-                                    strokeWidth = 2.dp,
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text("Pairing...")
-                            } else {
-                                Icon(
-                                    imageVector = if (isConnected) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = if (isConnected) "Reconnect Bridge" else "One-Click Connect",
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-
-                        OutlinedButton(
-                            onClick = onSyncWorkspace,
-                            enabled = !backendState.isRefreshing,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, PluginStroke),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = PluginVioletBright),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("plugin_preview_sync_button"),
-                        ) {
-                            Icon(Icons.Rounded.Sync, contentDescription = "Sync Studio snapshot", modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Sync")
-                        }
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(statusDotColor),
+                        )
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NovaTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-
-                    // Collapsible Settings Panel
-                    AnimatedVisibility(visible = showSettings) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = PluginSurfaceAlt,
-                            border = BorderStroke(1.dp, PluginStrokeSubtle),
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Auto-Reconnect Heartbeat",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = PluginTextPrimary,
-                                        )
-                                        Text(
-                                            text = activeProject?.name?.ifBlank { "Default Project" } ?: "Default Project",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = PluginTextMuted,
-                                        )
-                                    }
-                                    Switch(
-                                        checked = backendState.autoReconnect,
-                                        onCheckedChange = onToggleAutoReconnect,
-                                        colors = SwitchDefaults.colors(
-                                            checkedThumbColor = PluginTextPrimary,
-                                            checkedTrackColor = PluginVioletPrimary,
-                                            uncheckedTrackColor = PluginBgDeep,
-                                            uncheckedBorderColor = PluginStroke,
-                                        ),
-                                        modifier = Modifier.testTag("plugin_preview_auto_reconnect_switch"),
-                                    )
-                                }
-                                Text(
-                                    text = "Session token & chat history persist locally inside Roblox Studio via plugin:SetSetting().",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = PluginTextSecondary,
-                                )
-                            }
-                        }
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = NovaSurfaceElevated,
+                    ) {
+                        Text(
+                            text = "$pendingQueue queued",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NovaTextSecondary,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                        )
                     }
                 }
             }
 
-            // Segmented Tab Bar (Chat / Tools / History)
+            // Actions
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = onTestStudioConnection,
+                    enabled = !backendState.isRefreshing,
+                    shape = RoundedCornerShape(99.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NovaVioletPrimary,
+                        contentColor = NovaOnViolet,
+                        disabledContainerColor = NovaSurfaceBright,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("plugin_preview_one_click_connect"),
+                ) {
+                    if (backendState.isRefreshing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            color = NovaOnViolet,
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Connecting...")
+                    } else {
+                        Icon(
+                            imageVector = if (isConnected) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isConnected) "Reconnect" else "Connect",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onSyncWorkspace,
+                    enabled = !backendState.isRefreshing,
+                    shape = RoundedCornerShape(99.dp),
+                    border = BorderStroke(1.dp, NovaOutline),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = NovaTextPrimary),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("plugin_preview_sync_button"),
+                ) {
+                    Icon(Icons.Rounded.Sync, contentDescription = "Sync snapshot", modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Sync", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+
+            AnimatedVisibility(visible = showSettings) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = NovaSurfaceElevated,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Auto-reconnect",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = NovaTextPrimary,
+                                )
+                                Text(
+                                    text = activeProject?.name?.ifBlank { "Default project" } ?: "Default project",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = NovaTextSecondary,
+                                )
+                            }
+                            Switch(
+                                checked = backendState.autoReconnect,
+                                onCheckedChange = onToggleAutoReconnect,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = NovaOnViolet,
+                                    checkedTrackColor = NovaVioletPrimary,
+                                ),
+                                modifier = Modifier.testTag("plugin_preview_auto_reconnect_switch"),
+                            )
+                        }
+                        Text(
+                            text = "Your session token and chat history stay saved inside Roblox Studio.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NovaTextSecondary,
+                        )
+                    }
+                }
+            }
+
+            // Segmented Tabs
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = PluginSurface,
-                border = BorderStroke(1.dp, PluginStrokeSubtle),
+                shape = RoundedCornerShape(14.dp),
+                color = NovaObsidian,
+                border = BorderStroke(1.dp, NovaOutlineSubtle),
             ) {
                 Row(
                     modifier = Modifier
@@ -521,11 +479,8 @@ fun NovaStudioPluginPreviewCard(
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(
-                                    if (active) Brush.horizontalGradient(listOf(PluginVioletPrimary, PluginVioletSoft))
-                                    else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
-                                )
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (active) NovaSurfaceElevated else Color.Transparent)
                                 .clickable { selectedTab = tab }
                                 .testTag(tab.tag),
                             contentAlignment = Alignment.Center,
@@ -542,14 +497,14 @@ fun NovaStudioPluginPreviewCard(
                                 Icon(
                                     imageVector = icon,
                                     contentDescription = null,
-                                    tint = if (active) PluginTextPrimary else PluginTextSecondary,
+                                    tint = if (active) NovaTextPrimary else NovaTextSecondary,
                                     modifier = Modifier.size(15.dp),
                                 )
                                 Text(
                                     text = tab.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (active) PluginTextPrimary else PluginTextSecondary,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (active) NovaTextPrimary else NovaTextSecondary,
                                 )
                             }
                         }
@@ -557,11 +512,10 @@ fun NovaStudioPluginPreviewCard(
                 }
             }
 
-            // Tab Body
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = PluginSurface,
-                border = BorderStroke(1.dp, PluginStrokeSubtle),
+                shape = RoundedCornerShape(16.dp),
+                color = NovaAbyss,
+                border = BorderStroke(1.dp, NovaOutlineSubtle),
             ) {
                 AnimatedContent(
                     targetState = selectedTab,
@@ -569,32 +523,24 @@ fun NovaStudioPluginPreviewCard(
                     label = "plugin_preview_tab_content",
                 ) { tab ->
                     when (tab) {
-                        PluginPreviewTab.CHAT -> {
-                            PluginChatHistoryPanel(
-                                chatHistory = chatHistory,
-                                draft = chatDraft,
-                                onDraftChange = { chatDraft = it },
-                                onSend = if (onSendChatPrompt != null) {
-                                    { text ->
-                                        val clean = text.trim()
-                                        if (clean.isNotEmpty()) {
-                                            onSendChatPrompt(clean)
-                                            chatDraft = ""
-                                        }
+                        PluginPreviewTab.CHAT -> PluginChatHistoryPanel(
+                            chatHistory = chatHistory,
+                            draft = chatDraft,
+                            onDraftChange = { chatDraft = it },
+                            onSend = if (onSendChatPrompt != null) {
+                                { text ->
+                                    val clean = text.trim()
+                                    if (clean.isNotEmpty()) {
+                                        onSendChatPrompt(clean)
+                                        chatDraft = ""
                                     }
-                                } else {
-                                    null
-                                },
-                            )
-                        }
+                                }
+                            } else null,
+                        )
 
-                        PluginPreviewTab.TOOLS -> {
-                            PluginQuickToolsGrid(quickTools = quickTools)
-                        }
+                        PluginPreviewTab.TOOLS -> PluginQuickToolsGrid(quickTools = quickTools)
 
-                        PluginPreviewTab.HISTORY -> {
-                            PluginAuditHistoryPanel(auditLogs = auditLogs)
-                        }
+                        PluginPreviewTab.HISTORY -> PluginAuditHistoryPanel(auditLogs = auditLogs)
                     }
                 }
             }
@@ -611,9 +557,9 @@ private fun PluginChatHistoryPanel(
 ) {
     val recentMessages = remember(chatHistory) { chatHistory.takeLast(10) }
     val quickPrompts = listOf(
-        "Audit Place" to "Audit my current Roblox Studio Explorer structure and suggest clean script improvements.",
-        "Luau Helper" to "Write a strict Luau utility module for safe RemoteEvent rate limiting.",
-        "UI Idea" to "Design a sleek purple and violet Roblox ScreenGui HUD layout with rounded cards.",
+        "Review place" to "Audit my current Roblox Studio Explorer structure and suggest clean script improvements.",
+        "Luau helper" to "Write a strict Luau utility module for safe RemoteEvent rate limiting.",
+        "HUD idea" to "Design a clean Roblox ScreenGui HUD layout with soft rounded cards.",
     )
 
     Column(
@@ -628,76 +574,52 @@ private fun PluginChatHistoryPanel(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "CHAT HISTORY PANEL",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = PluginVioletBright,
+                text = "Recent chat",
+                style = MaterialTheme.typography.labelLarge,
+                color = NovaTextPrimary,
             )
             Text(
-                text = "${chatHistory.size} saved",
+                text = "${chatHistory.size} messages",
                 style = MaterialTheme.typography.labelSmall,
-                color = PluginTextMuted,
+                color = NovaTextSecondary,
             )
         }
 
         if (recentMessages.isEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = PluginBgDeep,
-                border = BorderStroke(1.dp, PluginStrokeSubtle),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ChatBubbleOutline,
-                        contentDescription = null,
-                        tint = PluginVioletBright,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Text(
-                        text = "No Studio chat entries yet. Send a quick prompt below or talk in NOVA Engine to populate history.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PluginTextSecondary,
-                    )
-                }
-            }
+            Text(
+                text = "Messages from your main chat show up here too.",
+                style = MaterialTheme.typography.bodySmall,
+                color = NovaTextSecondary,
+            )
         } else {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 220.dp)
+                    .heightIn(max = 210.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 recentMessages.forEach { msg ->
                     val isUser = msg.role.equals("USER", ignoreCase = true)
-                    val bubbleBg = if (isUser) PluginVioletDark else PluginBgDeep
-                    val bubbleStroke = if (isUser) PluginVioletSoft.copy(alpha = 0.7f) else PluginStrokeSubtle
-                    val badgeColor = if (isUser) PluginVioletBright else PluginCyan
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = bubbleBg,
-                        border = BorderStroke(1.dp, bubbleStroke),
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isUser) NovaSurfaceElevated else Color.Transparent,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
-                                text = if (isUser) "YOU" else "NOVA",
+                                text = if (isUser) "You" else "NOVA",
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = badgeColor,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isUser) NovaTextSecondary else NovaVioletBright,
                             )
                             Text(
                                 text = msg.content.ifBlank { msg.planSummary.ifBlank { "Action message" } },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = PluginTextPrimary,
+                                color = NovaTextPrimary,
                                 maxLines = 4,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -717,8 +639,8 @@ private fun PluginChatHistoryPanel(
                 quickPrompts.forEach { (chipLabel, prompt) ->
                     Surface(
                         shape = RoundedCornerShape(99.dp),
-                        color = PluginSurfaceAlt,
-                        border = BorderStroke(1.dp, PluginStroke.copy(alpha = 0.7f)),
+                        color = NovaSurface,
+                        border = BorderStroke(1.dp, NovaOutlineSubtle),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .clickable { onSend(prompt) }
@@ -727,8 +649,7 @@ private fun PluginChatHistoryPanel(
                         Text(
                             text = chipLabel,
                             style = MaterialTheme.typography.labelSmall,
-                            color = PluginVioletBright,
-                            fontWeight = FontWeight.SemiBold,
+                            color = NovaTextPrimary,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         )
                     }
@@ -743,38 +664,37 @@ private fun PluginChatHistoryPanel(
                 OutlinedTextField(
                     value = draft,
                     onValueChange = onDraftChange,
-                    placeholder = { Text("Ask NOVA Studio...", color = PluginTextMuted) },
+                    placeholder = { Text("Ask from Studio...", color = NovaTextSecondary) },
                     singleLine = true,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("plugin_preview_chat_input"),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(24.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = PluginBgDeep,
-                        unfocusedContainerColor = PluginBgDeep,
-                        focusedBorderColor = PluginVioletBright,
-                        unfocusedBorderColor = PluginStrokeSubtle,
-                        focusedTextColor = PluginTextPrimary,
-                        unfocusedTextColor = PluginTextPrimary,
-                        cursorColor = PluginVioletBright,
+                        focusedContainerColor = NovaObsidian,
+                        unfocusedContainerColor = NovaObsidian,
+                        focusedBorderColor = NovaOutline,
+                        unfocusedBorderColor = NovaOutlineSubtle,
+                        focusedTextColor = NovaTextPrimary,
+                        unfocusedTextColor = NovaTextPrimary,
+                        cursorColor = NovaVioletPrimary,
                     ),
                 )
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (draft.isNotBlank()) PluginVioletPrimary else PluginSurfaceAlt,
-                    border = BorderStroke(1.dp, if (draft.isNotBlank()) PluginVioletBright else PluginStrokeSubtle),
+                    shape = CircleShape,
+                    color = if (draft.isNotBlank()) NovaCyanAccent else NovaSurfaceBright,
                     modifier = Modifier
                         .size(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(CircleShape)
                         .clickable(enabled = draft.isNotBlank()) { onSend(draft) }
                         .testTag("plugin_preview_chat_send"),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = "Send prompt to NOVA chat",
-                            tint = if (draft.isNotBlank()) PluginTextPrimary else PluginTextMuted,
-                            modifier = Modifier.size(18.dp),
+                            imageVector = Icons.Rounded.ArrowUpward,
+                            contentDescription = "Send prompt",
+                            tint = if (draft.isNotBlank()) NovaObsidian else NovaTextSecondary,
+                            modifier = Modifier.size(19.dp),
                         )
                     }
                 }
@@ -792,10 +712,9 @@ private fun PluginQuickToolsGrid(quickTools: List<QuickToolTrigger>) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            text = "DIRECT TOOL DISPATCH TRIGGERS",
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = PluginVioletBright,
+            text = "Quick actions",
+            style = MaterialTheme.typography.labelLarge,
+            color = NovaTextPrimary,
         )
         quickTools.chunked(2).forEach { pair ->
             Row(
@@ -804,13 +723,13 @@ private fun PluginQuickToolsGrid(quickTools: List<QuickToolTrigger>) {
             ) {
                 pair.forEach { tool ->
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = PluginBgDeep,
-                        border = BorderStroke(1.dp, tool.accent.copy(alpha = 0.45f)),
+                        shape = RoundedCornerShape(14.dp),
+                        color = NovaSurface,
+                        border = BorderStroke(1.dp, NovaOutlineSubtle),
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 58.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .heightIn(min = 56.dp)
+                            .clip(RoundedCornerShape(14.dp))
                             .clickable(onClick = tool.onClick)
                             .testTag("plugin_tool_${tool.id}"),
                     ) {
@@ -824,30 +743,30 @@ private fun PluginQuickToolsGrid(quickTools: List<QuickToolTrigger>) {
                             Box(
                                 modifier = Modifier
                                     .size(30.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(tool.accent.copy(alpha = 0.16f)),
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(NovaSurfaceElevated),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     imageVector = tool.icon,
                                     contentDescription = tool.title,
                                     tint = tool.accent,
-                                    modifier = Modifier.size(17.dp),
+                                    modifier = Modifier.size(16.dp),
                                 )
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = tool.title,
                                     style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = PluginTextPrimary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = NovaTextPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = tool.subtitle,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = PluginTextMuted,
+                                    color = NovaTextSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -855,9 +774,7 @@ private fun PluginQuickToolsGrid(quickTools: List<QuickToolTrigger>) {
                         }
                     }
                 }
-                if (pair.size == 1) {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
+                if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
             }
         }
     }
@@ -879,98 +796,61 @@ private fun PluginAuditHistoryPanel(auditLogs: List<NovaAuditLog>) {
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "OPERATION & AUDIT LOG",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = PluginVioletBright,
+                text = "Recent activity",
+                style = MaterialTheme.typography.labelLarge,
+                color = NovaTextPrimary,
             )
             Text(
                 text = "${auditLogs.size} events",
                 style = MaterialTheme.typography.labelSmall,
-                color = PluginTextMuted,
+                color = NovaTextSecondary,
             )
         }
 
         if (recentLogs.isEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = PluginBgDeep,
-                border = BorderStroke(1.dp, PluginStrokeSubtle),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.History,
-                        contentDescription = null,
-                        tint = PluginVioletBright,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Text(
-                        text = "No Studio operations recorded yet. Trigger a tool or run One-Click Connect to see live telemetry.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PluginTextSecondary,
-                    )
-                }
-            }
+            Text(
+                text = "Actions you run in Studio will show up here.",
+                style = MaterialTheme.typography.bodySmall,
+                color = NovaTextSecondary,
+            )
         } else {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 240.dp)
+                    .heightIn(max = 230.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                recentLogs.forEachIndexed { idx, log ->
+                recentLogs.forEach { log ->
                     val statusColor = when (log.status.uppercase()) {
-                        "SUCCESS", "OK" -> PluginEmerald
-                        "ERROR", "ERR", "FAILED" -> PluginRose
-                        "BLOCKED" -> PluginAmber
-                        else -> PluginCyan
+                        "SUCCESS", "OK" -> NovaEmerald
+                        "ERROR", "ERR", "FAILED" -> NovaRoseError
+                        "BLOCKED" -> NovaAmber
+                        else -> NovaTextSecondary
                     }
-                    val statusBadge = when (log.status.uppercase()) {
-                        "SUCCESS" -> "OK"
-                        "ERROR" -> "ERR"
-                        "PENDING" -> "SYNC"
-                        else -> log.status.uppercase().take(4)
-                    }
-
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = PluginBgDeep,
-                        border = BorderStroke(1.dp, PluginStrokeSubtle),
+                        shape = RoundedCornerShape(12.dp),
+                        color = NovaSurface,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
                             modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = statusColor.copy(alpha = 0.16f),
-                                    border = BorderStroke(1.dp, statusColor.copy(alpha = 0.55f)),
-                                ) {
-                                    Text(
-                                        text = statusBadge,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = statusColor,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    )
-                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .background(statusColor, CircleShape),
+                                )
                                 Text(
                                     text = log.action.ifBlank { log.channel },
                                     style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = PluginTextPrimary,
+                                    color = NovaTextPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
@@ -983,15 +863,12 @@ private fun PluginAuditHistoryPanel(auditLogs: List<NovaAuditLog>) {
                                         append(log.detail)
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = PluginTextSecondary,
+                                    color = NovaTextSecondary,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
-                    }
-                    if (idx < recentLogs.lastIndex) {
-                        HorizontalDivider(color = PluginStrokeSubtle.copy(alpha = 0.3f))
                     }
                 }
             }

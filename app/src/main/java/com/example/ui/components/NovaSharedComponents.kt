@@ -1,7 +1,14 @@
 package com.example.ui.components
 
+import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -19,26 +26,39 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,24 +66,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.example.R
-import com.example.ui.theme.NovaAbyss
+import androidx.compose.ui.unit.sp
+import com.example.data.audio.NovaSongAudioPlayer
+import com.example.data.audio.NovaSongSpec
+import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.NovaCyanAccent
 import com.example.ui.theme.NovaEmerald
 import com.example.ui.theme.NovaObsidian
@@ -83,42 +102,29 @@ import kotlinx.coroutines.delay
 
 fun novaGeminiAuroraBrush(): Brush = Brush.linearGradient(
     colors = listOf(
-        NovaTextPrimary,
+        NovaVioletPrimary,
         NovaVioletBright,
-        NovaCyanAccent,
     )
 )
 
 fun novaSignalGradient(): Brush = Brush.horizontalGradient(
     colors = listOf(
         NovaVioletPrimary,
-        NovaCyanAccent,
+        NovaVioletBright,
     )
 )
 
 /**
- * Subtle architectural blueprint dot-matrix background — gives the entire NOVA Deck
- * an unmistakable engineering console feel rather than a flat chatbot surface.
+ * Intentionally calm clean canvas — removes the old technical dot-matrix grid.
  */
+@Suppress("UNUSED_PARAMETER")
 fun Modifier.novaBlueprintGrid(
-    dotColor: Color = NovaOutline.copy(alpha = 0.42f),
+    dotColor: Color = Color.Transparent,
     stepDp: Dp = 26.dp,
-): Modifier = drawBehind {
-    val stepPx = stepDp.toPx().coerceAtLeast(16f)
-    val radius = 1.1.dp.toPx()
-    var y = stepPx * 0.5f
-    while (y < size.height) {
-        var x = stepPx * 0.5f
-        while (x < size.width) {
-            drawCircle(color = dotColor, radius = radius, center = Offset(x, y))
-            x += stepPx
-        }
-        y += stepPx
-    }
-}
+): Modifier = this
 
 /**
- * Beveled square brand emblem — sharp orbital mark instead of circular AI sparkles.
+ * Vibrant logo purple emblem — clean ChatGPT × Claude minimal mark.
  */
 @Composable
 fun NovaBrandMark(
@@ -128,22 +134,15 @@ fun NovaBrandMark(
     Box(
         modifier = modifier
             .size(sizeDp.dp)
-            .clip(RoundedCornerShape((sizeDp * 0.24f).dp))
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(NovaVioletPrimary, NovaCyanAccent.copy(alpha = 0.8f))
-                )
-            )
-            .padding(1.25.dp)
-            .clip(RoundedCornerShape(((sizeDp * 0.24f) - 1f).coerceAtLeast(3f).dp))
-            .background(NovaObsidian),
+            .clip(CircleShape)
+            .background(NovaVioletPrimary),
         contentAlignment = Alignment.Center,
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.nova_ai_logo),
-            contentDescription = "NOVA AI mark",
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.size((sizeDp * 0.72f).dp),
+        Icon(
+            imageVector = Icons.Rounded.AutoAwesome,
+            contentDescription = "NOVA",
+            tint = NovaOnViolet,
+            modifier = Modifier.size((sizeDp * 0.56f).dp),
         )
     }
 }
@@ -155,18 +154,18 @@ fun NovaSparkleEmblem(
 ) = NovaBrandMark(modifier = modifier, sizeDp = sizeDp)
 
 /**
- * Precision technical panel with optional left-edge vertical signal bar.
+ * Calm, softly rounded surface card — zero sharp technical edge bars.
  */
 @Composable
 fun NovaDeckPanel(
     modifier: Modifier = Modifier,
-    accentColor: Color? = null,
+    @Suppress("UNUSED_PARAMETER") accentColor: Color? = null,
     containerColor: Color = NovaSurface,
     borderColor: Color = NovaOutlineSubtle,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(16.dp)
     val baseModifier = if (onClick != null) {
         modifier
             .fillMaxWidth()
@@ -181,32 +180,18 @@ fun NovaDeckPanel(
         shape = shape,
         border = BorderStroke(1.dp, borderColor),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(IntrinsicSize.Min),
-        ) {
-            if (accentColor != null) {
-                Box(
-                    modifier = Modifier
-                        .width(3.dp)
-                        .fillMaxHeight()
-                        .background(accentColor),
-                )
-            }
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                content = content,
-            )
-        }
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            content = content,
+        )
     }
 }
 
 /**
- * Sharp full-width segmented tab rail with bottom electric signal bar.
+ * Soft rounded pill segmented control matching modern ChatGPT / Claude tabs.
  */
 @Composable
 fun NovaSegmentedBar(
@@ -219,14 +204,14 @@ fun NovaSegmentedBar(
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = NovaObsidian,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.dp, NovaOutlineSubtle),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             tabs.forEachIndexed { index, label ->
                 val active = index == selectedIndex
@@ -234,34 +219,21 @@ fun NovaSegmentedBar(
                     modifier = Modifier
                         .weight(1f)
                         .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(10.dp))
                         .background(if (active) NovaSurfaceElevated else Color.Transparent)
                         .clickable { onSelect(index) }
                         .testTag("${tagPrefix}_$index"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp, horizontal = 4.dp),
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            color = if (active) NovaTextPrimary else NovaTextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Box(
-                            modifier = Modifier
-                                .height(2.dp)
-                                .fillMaxWidth(if (active) 0.55f else 0f)
-                                .background(if (active) NovaCyanAccent else Color.Transparent),
-                        )
-                    }
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (active) NovaTextPrimary else NovaTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(vertical = 9.dp, horizontal = 6.dp),
+                    )
                 }
             }
         }
@@ -269,7 +241,394 @@ fun NovaSegmentedBar(
 }
 
 /**
- * Compact monospace LED telemetry badge.
+ * Interactive playable Song Preview Card with real multi-voice synthesis,
+ * lyrics view, and one-tap web audio preview export.
+ */
+@Composable
+fun NovaSongPreviewCard(
+    song: NovaSongSpec,
+    rawJson: String,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val player = remember(song) { NovaSongAudioPlayer(song) }
+    val isPlaying by player.isPlaying.collectAsState()
+    val progress by player.playbackProgress.collectAsState()
+    val isSynthesizing by player.isSynthesizing.collectAsState()
+    var showLyrics by remember { mutableStateOf(false) }
+    var copied by remember { mutableStateOf(false) }
+
+    DisposableEffect(player) {
+        onDispose { player.release() }
+    }
+
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1800)
+            copied = false
+        }
+    }
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("song_preview_card"),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, NovaVioletPrimary.copy(alpha = 0.45f)),
+        color = NovaSurface,
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Header Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(NovaVioletPrimary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MusicNote,
+                            contentDescription = "Song",
+                            tint = NovaOnViolet,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = song.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = NovaTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${song.genre} · ${song.mood}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NovaTextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(99.dp),
+                    color = NovaVioletDeep,
+                    border = BorderStroke(1.dp, NovaVioletPrimary.copy(alpha = 0.35f)),
+                ) {
+                    Text(
+                        text = "AI Song",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NovaVioletBright,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
+            // Metadata Chips (BPM, Key, Chords)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(99.dp),
+                    color = NovaObsidian,
+                    border = BorderStroke(1.dp, NovaOutlineSubtle),
+                ) {
+                    Text(
+                        text = "${song.tempoBpm} BPM",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NovaTextPrimary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(99.dp),
+                    color = NovaObsidian,
+                    border = BorderStroke(1.dp, NovaOutlineSubtle),
+                ) {
+                    Text(
+                        text = "Key: ${song.key}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NovaTextPrimary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
+
+                if (song.chords.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = NovaObsidian,
+                        border = BorderStroke(1.dp, NovaOutlineSubtle),
+                    ) {
+                        Text(
+                            text = "Chords: ${song.chords.take(4).joinToString(" - ")}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NovaTextSecondary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+            }
+
+            // Animated Visualizer Bars + Audio Progress
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = NovaObsidian,
+                border = BorderStroke(1.dp, NovaOutlineSubtle),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    // Visualizer wave effect
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(28.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val barCount = 18
+                        val infiniteTransition = rememberInfiniteTransition(label = "music_bars")
+                        repeat(barCount) { i ->
+                            val heightFraction by infiniteTransition.animateFloat(
+                                initialValue = 0.2f,
+                                targetValue = if (isPlaying) 1.0f else 0.25f,
+                                animationSpec = infiniteRepeatable(
+                                    animation = tween(350 + (i * 35) % 250, easing = LinearEasing),
+                                    repeatMode = RepeatMode.Reverse,
+                                ),
+                                label = "bar_$i",
+                            )
+                            val barHeight = (28 * if (isPlaying) heightFraction else 0.25f).dp.coerceAtLeast(4.dp)
+                            Box(
+                                modifier = Modifier
+                                    .width(3.5.dp)
+                                    .height(barHeight)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(
+                                        if (isPlaying) {
+                                            if (i % 2 == 0) NovaVioletPrimary else NovaVioletBright
+                                        } else {
+                                            NovaTextSecondary.copy(alpha = 0.3f)
+                                        }
+                                    ),
+                            )
+                        }
+                    }
+
+                    // Progress bar
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                            .testTag("song_progress_bar"),
+                        color = NovaVioletPrimary,
+                        trackColor = NovaSurfaceElevated,
+                    )
+
+                    // Controls Row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            // Play/Pause button
+                            Surface(
+                                onClick = {
+                                    if (isPlaying) player.pause() else player.play()
+                                },
+                                shape = CircleShape,
+                                color = NovaVioletPrimary,
+                                contentColor = NovaOnViolet,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(44.dp)
+                                    .testTag("song_play_button"),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    if (isSynthesizing) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            color = NovaOnViolet,
+                                            strokeWidth = 2.dp,
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                            contentDescription = if (isPlaying) "Pause song" else "Play song",
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Stop button
+                            IconButton(
+                                onClick = { player.stop() },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("song_stop_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Stop,
+                                    contentDescription = "Stop song",
+                                    tint = NovaTextSecondary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+
+                            Text(
+                                text = if (isSynthesizing) "Synthesizing..." else if (isPlaying) "Playing" else "Paused",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isPlaying) NovaVioletBright else NovaTextSecondary,
+                            )
+                        }
+
+                        // Lyrics toggle button
+                        TextButton(
+                            onClick = { showLyrics = !showLyrics },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("toggle_lyrics_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.QueueMusic,
+                                contentDescription = null,
+                                tint = if (showLyrics) NovaVioletBright else NovaTextSecondary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = if (showLyrics) "Hide lyrics" else "Lyrics",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (showLyrics) NovaVioletBright else NovaTextSecondary,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Expandable Lyrics Panel
+            AnimatedVisibility(visible = showLyrics) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = NovaObsidian,
+                    border = BorderStroke(1.dp, NovaOutlineSubtle),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Lyrics",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = NovaVioletBright,
+                        )
+                        Text(
+                            text = song.lyrics.ifBlank { "No lyrics included for this track." },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NovaTextPrimary,
+                            lineHeight = 18.sp,
+                        )
+                    }
+                }
+            }
+
+            // Action Row: Open Web Preview & Copy JSON
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = {
+                        runCatching {
+                            val uri = song.toWebPreviewUri()
+                            val intent = Intent(Intent.ACTION_VIEW, uri)
+                            context.startActivity(intent)
+                        }
+                    },
+                    shape = RoundedCornerShape(99.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NovaVioletDeep,
+                        contentColor = NovaVioletBright,
+                    ),
+                    border = BorderStroke(1.dp, NovaVioletPrimary.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .testTag("open_web_song_preview"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.OpenInBrowser,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Web preview", style = MaterialTheme.typography.labelMedium)
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        runCatching { clipboard.setText(AnnotatedString(rawJson)) }
+                            .onSuccess { copied = true }
+                    },
+                    shape = RoundedCornerShape(99.dp),
+                    border = BorderStroke(1.dp, NovaOutline),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = NovaTextPrimary),
+                    modifier = Modifier
+                        .height(44.dp)
+                        .testTag("copy_song_json_button"),
+                ) {
+                    Icon(
+                        imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp),
+                        tint = if (copied) NovaEmerald else NovaTextSecondary,
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = if (copied) "Copied" else "Copy JSON",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Friendly rounded pill status indicator in calm sentence case.
  */
 @Composable
 fun NovaStatusBadge(
@@ -279,22 +638,22 @@ fun NovaStatusBadge(
 ) {
     Surface(
         modifier = modifier,
-        color = dotColor.copy(alpha = 0.1f),
-        shape = RoundedCornerShape(5.dp),
-        border = BorderStroke(1.dp, dotColor.copy(alpha = 0.36f)),
+        color = NovaSurfaceElevated,
+        shape = RoundedCornerShape(99.dp),
+        border = BorderStroke(1.dp, NovaOutlineSubtle),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(6.dp)
-                    .background(dotColor, RoundedCornerShape(1.5.dp)),
+                    .size(7.dp)
+                    .background(dotColor, CircleShape),
             )
             Text(
-                text = label.uppercase(),
+                text = label,
                 style = MaterialTheme.typography.labelSmall,
                 color = NovaTextPrimary,
                 maxLines = 1,
@@ -311,7 +670,7 @@ fun NovaSectionHeader(
     eyebrow: String? = null,
     subtitle: String? = null,
     icon: ImageVector? = null,
-    accent: Color = NovaCyanAccent,
+    accent: Color = NovaVioletPrimary,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
@@ -322,46 +681,36 @@ fun NovaSectionHeader(
         Row(
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (icon != null) {
                 Surface(
-                    color = accent.copy(alpha = 0.1f),
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, accent.copy(alpha = 0.32f)),
-                    modifier = Modifier.size(34.dp),
+                    color = NovaSurfaceElevated,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.size(38.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
                             tint = accent,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                if (!eyebrow.isNullOrBlank()) {
-                    Text(
-                        text = "// ${eyebrow.uppercase()}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = accent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.headlineSmall,
                     color = NovaTextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (!subtitle.isNullOrBlank()) {
+                val hint = subtitle?.takeIf { it.isNotBlank() } ?: eyebrow?.takeIf { it.isNotBlank() }
+                if (hint != null) {
                     Text(
-                        text = subtitle,
+                        text = hint,
                         style = MaterialTheme.typography.bodySmall,
                         color = NovaTextSecondary,
                     )
@@ -382,72 +731,60 @@ fun NovaErrorBanner(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = NovaRoseContainer.copy(alpha = 0.92f),
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, NovaRoseError.copy(alpha = 0.55f)),
+        color = NovaRoseContainer,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, NovaRoseError.copy(alpha = 0.35f)),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(IntrinsicSize.Min),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .fillMaxHeight()
-                    .background(NovaRoseError),
-            )
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ErrorOutline,
-                        contentDescription = "Fault",
-                        tint = NovaRoseError,
-                        modifier = Modifier
-                            .padding(top = 1.dp)
-                            .size(18.dp),
-                    )
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = NovaTextPrimary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (onDismiss != null) {
-                        IconButton(
-                            onClick = onDismiss,
-                            modifier = Modifier.minimumInteractiveComponentSize(),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Dismiss error",
-                                tint = NovaTextSecondary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-                }
-                if (!actionLabel.isNullOrBlank() && onAction != null) {
-                    TextButton(
-                        onClick = onAction,
+                Icon(
+                    imageVector = Icons.Rounded.ErrorOutline,
+                    contentDescription = "Notice",
+                    tint = NovaRoseError,
+                    modifier = Modifier
+                        .padding(top = 1.dp)
+                        .size(18.dp),
+                )
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NovaTextPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                if (onDismiss != null) {
+                    IconButton(
+                        onClick = onDismiss,
                         modifier = Modifier.minimumInteractiveComponentSize(),
                     ) {
-                        Text(
-                            text = actionLabel.uppercase(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = NovaRoseError,
-                            fontWeight = FontWeight.Bold,
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Dismiss",
+                            tint = NovaTextSecondary,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
+                }
+            }
+            if (!actionLabel.isNullOrBlank() && onAction != null) {
+                TextButton(
+                    onClick = onAction,
+                    modifier = Modifier.minimumInteractiveComponentSize(),
+                ) {
+                    Text(
+                        text = actionLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = NovaVioletBright,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
         }
@@ -460,26 +797,25 @@ fun NovaEmptyStateCard(
     title: String,
     subtitle: String,
     modifier: Modifier = Modifier,
-    accent: Color = NovaCyanAccent,
+    accent: Color = NovaVioletPrimary,
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = NovaSurface.copy(alpha = 0.8f),
-        shape = RoundedCornerShape(10.dp),
+        color = NovaSurface,
+        shape = RoundedCornerShape(18.dp),
         border = BorderStroke(1.dp, NovaOutlineSubtle),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 26.dp),
+                .padding(horizontal = 24.dp, vertical = 30.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Surface(
-                color = accent.copy(alpha = 0.1f),
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.3f)),
-                modifier = Modifier.size(44.dp),
+                color = NovaSurfaceElevated,
+                shape = CircleShape,
+                modifier = Modifier.size(48.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -491,19 +827,24 @@ fun NovaEmptyStateCard(
                 }
             }
             Text(
-                text = title.uppercase(),
-                style = MaterialTheme.typography.labelLarge,
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
                 color = NovaTextPrimary,
+                textAlign = TextAlign.Center,
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = NovaTextSecondary,
+                textAlign = TextAlign.Center,
             )
         }
     }
 }
 
+/**
+ * Clean ChatGPT / Claude style dark code block with a minimal top bar and Copy button.
+ */
 @Composable
 fun NovaCodeViewer(
     title: String,
@@ -514,7 +855,6 @@ fun NovaCodeViewer(
 ) {
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
-    val lineCount = remember(code) { if (code.isEmpty()) 0 else code.count { it == '\n' } + 1 }
 
     LaunchedEffect(copied) {
         if (copied) {
@@ -526,57 +866,27 @@ fun NovaCodeViewer(
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = NovaObsidian,
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, NovaOutline),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, NovaOutlineSubtle),
     ) {
         Column {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(NovaAbyss)
-                    .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                    .background(NovaSurfaceElevated.copy(alpha = 0.65f))
+                    .padding(start = 14.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Text(
+                    text = if (language.isNotBlank()) language.lowercase() else title,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NovaTextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .background(NovaCyanAccent, RoundedCornerShape(1.5.dp)),
-                    )
-                    Text(
-                        text = title.uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = NovaTextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (language.isNotBlank()) {
-                        Surface(
-                            color = NovaVioletDeep,
-                            shape = RoundedCornerShape(4.dp),
-                        ) {
-                            Text(
-                                text = language.uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = NovaVioletBright,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                            )
-                        }
-                    }
-                    if (lineCount > 1) {
-                        Text(
-                            text = "${lineCount}L",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = NovaTextSecondary,
-                        )
-                    }
-                }
-                IconButton(
+                )
+                TextButton(
                     onClick = {
                         runCatching { clipboard.setText(AnnotatedString(code)) }
                             .onSuccess { copied = true }
@@ -589,22 +899,25 @@ fun NovaCodeViewer(
                         imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
                         contentDescription = if (copied) "Copied code" else "Copy code",
                         tint = if (copied) NovaEmerald else NovaTextSecondary,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = if (copied) " Copied" else " Copy code",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (copied) NovaEmerald else NovaTextSecondary,
                     )
                 }
             }
-
-            HorizontalDivider(color = NovaOutlineSubtle)
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
             ) {
                 Text(
                     text = code,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFamily),
                     color = NovaTextPrimary,
                 )
             }
@@ -623,7 +936,7 @@ fun DestructiveConfirmationDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = NovaSurfaceElevated,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(22.dp),
         icon = {
             Icon(
                 imageVector = Icons.Rounded.WarningAmber,
@@ -633,9 +946,9 @@ fun DestructiveConfirmationDialog(
         },
         title = {
             Text(
-                text = title.uppercase(),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
+                text = title,
+                style = MaterialTheme.typography.headlineSmall,
+                color = NovaTextPrimary,
             )
         },
         text = {
@@ -648,14 +961,14 @@ fun DestructiveConfirmationDialog(
         confirmButton = {
             Button(
                 onClick = onConfirm,
-                shape = RoundedCornerShape(6.dp),
+                shape = RoundedCornerShape(99.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = NovaRoseError,
-                    contentColor = NovaObsidian,
+                    contentColor = NovaOnViolet,
                 ),
                 modifier = Modifier.testTag("confirm_destructive_action"),
             ) {
-                Text(confirmLabel.uppercase(), style = MaterialTheme.typography.labelLarge)
+                Text(confirmLabel, style = MaterialTheme.typography.labelLarge)
             }
         },
         dismissButton = {
@@ -663,7 +976,7 @@ fun DestructiveConfirmationDialog(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("cancel_destructive_action"),
             ) {
-                Text("CANCEL", style = MaterialTheme.typography.labelLarge, color = NovaTextSecondary)
+                Text("Cancel", style = MaterialTheme.typography.labelLarge, color = NovaTextSecondary)
             }
         },
     )
@@ -687,21 +1000,34 @@ fun NovaRichMarkdownContent(
     }
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         segments.forEachIndexed { idx, segment ->
             when (segment) {
                 is MarkdownSegment.CodeBlock -> {
-                    NovaCodeViewer(
-                        title = segment.language.ifBlank { "code" }.uppercase(),
-                        language = segment.language.ifBlank { "code" },
-                        code = segment.code,
-                        copyTag = "copy_code_block_$idx",
-                    )
+                    val isSongBlock = segment.language.equals("nova-song", ignoreCase = true) ||
+                        (segment.language.equals("json", ignoreCase = true) &&
+                            (segment.code.contains("\"melodyNotes\"") || segment.code.contains("\"tempoBpm\"")) &&
+                            segment.code.contains("\"chords\""))
+                    val parsedSong = if (isSongBlock) NovaSongSpec.fromJson(segment.code) else null
+
+                    if (parsedSong != null) {
+                        NovaSongPreviewCard(
+                            song = parsedSong,
+                            rawJson = segment.code,
+                        )
+                    } else {
+                        NovaCodeViewer(
+                            title = segment.language.ifBlank { "code" },
+                            language = segment.language.ifBlank { "code" },
+                            code = segment.code,
+                            copyTag = "copy_code_block_$idx",
+                        )
+                    }
                 }
                 is MarkdownSegment.TextBlock -> {
                     val lines = segment.markdown.lines()
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         lines.forEach { rawLine ->
                             val line = rawLine.trimEnd()
                             val trimmed = line.trimStart()
@@ -710,23 +1036,22 @@ fun NovaRichMarkdownContent(
                                 line.isBlank() -> Unit
                                 trimmed == "---" || trimmed == "***" -> {
                                     HorizontalDivider(
-                                        modifier = Modifier.padding(vertical = 4.dp),
-                                        color = NovaOutline,
+                                        modifier = Modifier.padding(vertical = 6.dp),
+                                        color = NovaOutlineSubtle,
                                     )
                                 }
                                 line.startsWith("### ") -> {
                                     Text(
                                         text = buildInlineStyledText(line.removePrefix("### ").trim()),
                                         style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = NovaCyanAccent,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = NovaTextPrimary,
                                     )
                                 }
                                 line.startsWith("## ") -> {
                                     Text(
                                         text = buildInlineStyledText(line.removePrefix("## ").trim()),
                                         style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.Bold,
                                         color = NovaTextPrimary,
                                     )
                                 }
@@ -734,35 +1059,29 @@ fun NovaRichMarkdownContent(
                                     Text(
                                         text = buildInlineStyledText(line.removePrefix("# ").trim()),
                                         style = MaterialTheme.typography.headlineSmall,
-                                        fontWeight = FontWeight.Bold,
                                         color = NovaTextPrimary,
                                     )
                                 }
                                 trimmed.startsWith("> ") -> {
-                                    Surface(
-                                        color = NovaObsidian,
-                                        shape = RoundedCornerShape(6.dp),
-                                        border = BorderStroke(1.dp, NovaOutlineSubtle),
-                                        modifier = Modifier.fillMaxWidth(),
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(IntrinsicSize.Min)
+                                            .padding(vertical = 2.dp),
                                     ) {
-                                        Row(
+                                        Box(
                                             modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(IntrinsicSize.Min),
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .width(3.dp)
-                                                    .fillMaxHeight()
-                                                    .background(NovaCyanAccent),
-                                            )
-                                            Text(
-                                                text = buildInlineStyledText(trimmed.removePrefix("> ").trim()),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = NovaTextSecondary,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                            )
-                                        }
+                                                .width(3.dp)
+                                                .fillMaxHeight()
+                                                .clip(RoundedCornerShape(2.dp))
+                                                .background(NovaOutline),
+                                        )
+                                        Text(
+                                            text = buildInlineStyledText(trimmed.removePrefix("> ").trim()),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = NovaTextSecondary,
+                                            modifier = Modifier.padding(start = 12.dp, top = 2.dp, bottom = 2.dp),
+                                        )
                                     }
                                 }
                                 numberedMatch != null -> {
@@ -770,18 +1089,12 @@ fun NovaRichMarkdownContent(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.Top,
                                     ) {
-                                        Surface(
-                                            color = NovaVioletDeep,
-                                            shape = RoundedCornerShape(4.dp),
-                                            border = BorderStroke(1.dp, NovaVioletPrimary.copy(alpha = 0.5f)),
-                                        ) {
-                                            Text(
-                                                text = numberedMatch.groupValues[1].padStart(2, '0'),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = NovaVioletBright,
-                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-                                            )
-                                        }
+                                        Text(
+                                            text = "${numberedMatch.groupValues[1]}.",
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = NovaTextSecondary,
+                                        )
                                         Text(
                                             text = buildInlineStyledText(numberedMatch.groupValues[2].trim()),
                                             style = MaterialTheme.typography.bodyLarge,
@@ -793,14 +1106,14 @@ fun NovaRichMarkdownContent(
                                 trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("• ") -> {
                                     val body = trimmed.drop(2).trim()
                                     Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         verticalAlignment = Alignment.Top,
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .padding(top = 8.dp)
+                                                .padding(top = 10.dp)
                                                 .size(5.dp)
-                                                .background(NovaCyanAccent, RoundedCornerShape(1.dp)),
+                                                .background(NovaTextSecondary, CircleShape),
                                         )
                                         Text(
                                             text = buildInlineStyledText(body),
@@ -876,7 +1189,7 @@ private fun buildInlineStyledText(text: String): AnnotatedString {
                 val close = text.indexOf("**", i + 2)
                 if (close != -1 && close > i + 2) {
                     val inner = text.substring(i + 2, close)
-                    builder.pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = NovaOnViolet))
+                    builder.pushStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = NovaCyanAccent))
                     builder.append(inner)
                     builder.pop()
                     i = close + 2
@@ -891,9 +1204,9 @@ private fun buildInlineStyledText(text: String): AnnotatedString {
                     val inner = text.substring(i + 1, close)
                     builder.pushStyle(
                         SpanStyle(
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = JetBrainsMonoFamily,
                             background = NovaSurfaceElevated,
-                            color = NovaCyanAccent,
+                            color = NovaVioletBright,
                         )
                     )
                     builder.append(" $inner ")

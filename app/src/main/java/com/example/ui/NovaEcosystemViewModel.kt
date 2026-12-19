@@ -449,6 +449,19 @@ class NovaEcosystemViewModel(
                     required = listOf("toolName"),
                 ),
             ),
+            NovaMcpRegistry.BuiltInToolDefinition(
+                name = "nova_generate_song",
+                displayTitle = "Compose and synthesize AI song",
+                category = "Creative Audio",
+                description = "Compose structured music, chords, melody, bass, and lyrics with instant audio preview.",
+                inputSchema = schemaOf(
+                    props = mapOf(
+                        "prompt" to ("string" to "Song theme, style, story or mood"),
+                        "genre" to ("string" to "Genre such as Lo-Fi, Synthwave, Cyberpunk, Pop, Chiptune"),
+                    ),
+                    required = listOf("prompt"),
+                ),
+            ),
         )
 
         val ecosystemTools = NovaEcosystemAssets.mcpTools.map { spec ->
@@ -665,6 +678,21 @@ class NovaEcosystemViewModel(
         }
         val mode = _selectedMode.value
         val recentHistory = (messagesState.value as? UiState.Success)?.data.orEmpty()
+
+        val isNewChatSession = project.name.trim().equals("New Chat", ignoreCase = true)
+        if (isNewChatSession) {
+            val derivedTitle = deriveChatTitle(trimmed)
+            localProjects.update { list ->
+                list.map { if (it.id == project.id) it.copy(name = derivedTitle) else it }
+            }
+            if (workspaceRepo != null) {
+                viewModelScope.launch {
+                    runCatching {
+                        workspaceRepo.renameProject(project.id, derivedTitle)
+                    }.onFailure { Log.w(TAG, "Could not auto-rename project in Firestore.", it) }
+                }
+            }
+        }
 
         viewModelScope.launch {
             _engineStreamState.value = EngineStreamState.Thinking
@@ -1190,6 +1218,30 @@ private fun argString(args: Map<String, JsonElement>, key: String, default: Stri
                             put("contextSummaryLength", newSummary.length)
                         }
                     }
+                }
+            }
+            "nova_generate_song" -> {
+                val songPrompt = argString(args, "prompt", "Nova theme").trim()
+                val genre = argString(args, "genre", "Lo-Fi").trim()
+                onProgress("Composing song: $songPrompt ($genre)…")
+                val song = runCatching {
+                    firebaseAiEngine.generateSong(songPrompt, genre)
+                }.getOrElse { com.example.data.audio.NovaSongSpec.defaultSample() }
+
+                val songJson = song.toJsonString()
+                val responseMarkdown = buildString {
+                    append("Here is your AI composed song **${song.title}** (${song.genre} · ${song.tempoBpm} BPM):\n\n")
+                    append("```nova-song\n")
+                    append(songJson)
+                    append("\n```\n")
+                }
+                buildJsonObject {
+                    put("ok", true)
+                    put("title", song.title)
+                    put("genre", song.genre)
+                    put("tempoBpm", song.tempoBpm)
+                    put("key", song.key)
+                    put("markdown", responseMarkdown)
                 }
             }
             else -> buildJsonObject {
@@ -2102,9 +2154,22 @@ private fun argString(args: Map<String, JsonElement>, key: String, default: Stri
         return lang to code
     }
 
-    private companion object {
+    companion object {
         const val TAG = "NovaEcosystemVM"
         const val STOP_TIMEOUT_MS = 5000L
         const val LOCAL_DEFAULT_PROJECT_ID = "local_nova_workspace"
+
+        fun deriveChatTitle(prompt: String): String {
+            val trimmed = prompt.trim().replace(Regex("\\s+"), " ")
+            if (trimmed.isEmpty()) return "New Chat"
+            if (trimmed.length <= 42) return trimmed
+            val cut = trimmed.take(40)
+            val lastSpace = cut.lastIndexOf(' ')
+            return if (lastSpace > 12) {
+                cut.substring(0, lastSpace) + "…"
+            } else {
+                cut + "…"
+            }
+        }
     }
 }

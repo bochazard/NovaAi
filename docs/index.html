@@ -33,6 +33,7 @@
 
         <nav class="nav-links" data-nav-links aria-label="Primary navigation">
           <a href="#features">Features</a>
+          <a href="#songs">Song Studio</a>
           <a href="#download">Download APK</a>
           <a href="#legal">Privacy &amp; Terms</a>
           <a href="./privacy-policy.html">Privacy Policy</a>
@@ -105,6 +106,7 @@
                 <button class="preview-tab" type="button" role="tab" aria-selected="false" data-preview-tab="mansion">Builder</button>
                 <button class="preview-tab" type="button" role="tab" aria-selected="false" data-preview-tab="oauth">Roblox</button>
                 <button class="preview-tab" type="button" role="tab" aria-selected="false" data-preview-tab="mcp">Plugin</button>
+                <button class="preview-tab" type="button" role="tab" aria-selected="false" data-preview-tab="song">Song</button>
               </div>
 
               <div class="preview-screen">
@@ -149,6 +151,15 @@ end)</pre>
                   <div class="step-chip"><span>Studio Bridge</span><span style="color:var(--cyan);">Polling Active</span></div>
                   <div class="step-chip"><span>AI Operations Audit</span><span class="step-ok">100% Healthy</span></div>
                   <div class="step-chip"><span>Isolation Rule</span><span class="step-ok">Enforced</span></div>
+                </div>
+
+                <!-- Panel 5: Song Studio -->
+                <div class="preview-panel" data-preview-panel="song">
+                  <span class="nova-tag">✦ Nova Music Engine</span>
+                  <div class="step-chip"><span>Track</span><span style="color:var(--lavender);font-weight:700;">Neon Horizon</span></div>
+                  <div class="step-chip"><span>Genre / BPM</span><span class="step-ok">Synthwave • 120 BPM</span></div>
+                  <div class="step-chip"><span>Chords</span><span style="font-family:var(--font-mono);color:var(--cyan);">Am - F - C - G</span></div>
+                  <div class="step-chip"><span>Audio Synthesis</span><span class="step-ok">Web Audio &amp; PCM</span></div>
                 </div>
 
                 <div class="composer-bar-mock" aria-hidden="true">
@@ -231,6 +242,104 @@ end)</pre>
               <h3>Zero-Trust Security &amp; Sync</h3>
               <p>Protected by Google Sign-In, Firebase App Check attestation, strict HTTPS URL validation, and sanitized error &amp; payload logging.</p>
             </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- AI Song Studio & Web Audio Preview Section -->
+      <section class="section" id="songs">
+        <div class="container">
+          <div class="section-header" data-reveal>
+            <span class="section-kicker">Multi-Voice Synthesizer</span>
+            <h2>AI Song Studio &amp; Audio Preview</h2>
+            <p>Generate, audition, and preview multi-voice synthetic tracks created by NOVA AI. Deep-links from the Android app play instantly in your browser via Web Audio.</p>
+          </div>
+
+          <div class="song-studio-panel" data-reveal>
+            <div class="song-studio-header">
+              <div class="song-info-badge">
+                <div class="song-brand-orb" aria-hidden="true">♪</div>
+                <div>
+                  <h3 id="song-title-display">Neon Horizon</h3>
+                  <div class="song-meta-text" id="song-meta-display">Synthwave • 120 BPM • Key of C Major</div>
+                </div>
+              </div>
+              <div class="song-preset-row">
+                <select id="song-preset-select" class="song-select" aria-label="Choose preset song">
+                  <option value="synthwave">Neon Horizon (Synthwave)</option>
+                  <option value="aurora">Aurora Dreams (Lofi Ambient)</option>
+                  <option value="cyber">Cyber Ascent (Cyberpunk Electro)</option>
+                  <option value="roblox">Roblox Obby Jam (8-bit Chiptune)</option>
+                </select>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-toggle-json">Custom JSON</button>
+              </div>
+            </div>
+
+            <!-- Animated Canvas Visualizer -->
+            <div class="visualizer-container" aria-label="Audio Visualizer">
+              <canvas id="song-visualizer"></canvas>
+              <div class="visualizer-overlay" id="visualizer-overlay-text">Ready to play • Click Play to start Web Audio synthesis</div>
+            </div>
+
+            <!-- Transport Controls -->
+            <div class="song-controls-bar">
+              <div class="song-transport-btns">
+                <button type="button" class="btn btn-primary" id="btn-song-play" aria-label="Play song">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                  <span id="btn-song-play-text">Play Track</span>
+                </button>
+                <button type="button" class="btn btn-secondary" id="btn-song-stop" aria-label="Stop song">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h12v12H6z"/></svg>
+                  <span>Stop</span>
+                </button>
+              </div>
+
+              <div class="song-scrubber-wrap">
+                <div class="song-progress-track" id="song-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+                  <div class="song-progress-fill" id="song-progress-fill"></div>
+                </div>
+                <div class="song-time-row">
+                  <span id="song-time-current">0:00</span>
+                  <span id="song-time-total">0:16</span>
+                </div>
+              </div>
+
+              <div class="song-speed-wrap">
+                <label for="song-tempo-range">Tempo: <strong id="song-tempo-val">120</strong></label>
+                <input type="range" id="song-tempo-range" class="song-slider" min="60" max="180" value="120" />
+              </div>
+            </div>
+
+            <!-- Track Chords and Lyrics -->
+            <div class="song-details-grid">
+              <div class="song-detail-card">
+                <h4>Chord Progression</h4>
+                <div class="chords-display" id="song-chords-list">
+                  <span class="chord-pill">Am</span>
+                  <span class="chord-pill">F</span>
+                  <span class="chord-pill">C</span>
+                  <span class="chord-pill">G</span>
+                </div>
+              </div>
+              <div class="song-detail-card">
+                <h4>Lyrics / Vocal Cues</h4>
+                <pre class="song-lyrics-pre" id="web-song-lyrics">[Verse 1]
+Walking through the neon rain
+City circuits pulsing bright
+Nova guiding through the night</pre>
+              </div>
+            </div>
+
+            <!-- JSON Drawer for Android deep links or custom input -->
+            <div class="song-json-drawer" id="song-json-drawer" style="display:none;">
+              <h4 style="margin:0 0 8px;font-size:0.9rem;color:var(--lavender);">Nova Song Specification (JSON)</h4>
+              <textarea id="song-json-input" class="song-textarea" rows="5" spellcheck="false" placeholder="Paste NovaSongSpec JSON here..."></textarea>
+              <div style="display:flex;gap:8px;margin-top:8px;">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-load-json">Load &amp; Synthesize</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-preview-link">Copy Web Preview Link</button>
+                <span id="copy-link-feedback" style="font-size:0.8rem;color:var(--emerald);align-self:center;display:none;">Link copied!</span>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -381,7 +490,7 @@ end)</pre>
 
     <footer class="site-footer">
       <div class="container footer-inner">
-        <div>© 2026 <strong>NOVA AI</strong> • Built for Creators &amp; Engineers</div>
+        <div>© 2026 <strong>NOVA AI</strong> • Powered by Nova Inc.</div>
         <div class="footer-links">
           <a href="./privacy-policy.html">Privacy Policy</a>
           <a href="./terms-of-service.html">Terms of Service</a>

@@ -285,3 +285,28 @@ test("HTTP API serves manifest, enforces auth, handles Studio queue lifecycle, M
   assert.equal(patchOp.patch.replace, "online");
   assert.deepEqual(patchOp.tags, ["NovaManaged"]);
 });
+
+test("POST /api/engine/song generates multi-voice song spec and valid web preview URL", async () => {
+  const { baseUrl } = await startTestServer();
+  const res = await fetch(`${baseUrl}/api/engine/song`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${TEST_TOKEN}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      prompt: "neon pulse synthwave adventure",
+      genre: "Synthwave",
+      bpm: 124,
+    }),
+  });
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.ok, true);
+  assert.equal(data.song.genre, "Synthwave");
+  assert.equal(data.song.bpm, 124);
+  assert.ok(Array.isArray(data.song.chords));
+  assert.ok(data.song.notes.length > 0);
+  assert.ok(data.previewUrl.startsWith("https://bochazard.github.io/NovaAi/#song="));
+});
+

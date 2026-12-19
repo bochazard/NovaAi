@@ -949,6 +949,231 @@ svg {
   padding-block: 4px;
 }
 
+/* AI Song Studio & Web Audio Preview */
+.song-studio-panel {
+  background: var(--bg-glass);
+  border: 1px solid var(--border-glow);
+  border-radius: var(--radius-xl);
+  padding: clamp(20px, 3.5vw, 36px);
+  box-shadow: var(--shadow-glow);
+}
+
+.song-studio-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.song-info-badge {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.song-brand-orb {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #9333ea, #c084fc);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  font-size: 1.25rem;
+  font-weight: 800;
+  box-shadow: 0 0 24px rgba(147, 51, 234, 0.45);
+}
+
+.song-studio-header h3 {
+  margin: 0 0 4px;
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
+}
+
+.song-meta-text {
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+}
+
+.song-preset-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.song-select {
+  min-height: 44px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text-primary);
+  padding: 0 12px;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: 0.86rem;
+}
+
+.visualizer-container {
+  position: relative;
+  height: 90px;
+  background: #070a12;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow: hidden;
+  margin: 16px 0;
+}
+
+#song-visualizer {
+  width: 100%;
+  height: 90px;
+  display: block;
+}
+
+.visualizer-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.song-controls-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 12px 16px;
+}
+
+.song-transport-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.song-scrubber-wrap {
+  flex: 1;
+  min-width: 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.song-progress-track {
+  height: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.song-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #9333ea, #45e0d6);
+  border-radius: 999px;
+  transition: width 0.1s linear;
+}
+
+.song-time-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+.song-speed-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+.song-slider {
+  accent-color: #9333ea;
+  cursor: pointer;
+  width: 90px;
+}
+
+.song-details-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.song-detail-card {
+  background: rgba(7, 9, 16, 0.55);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 16px;
+}
+
+.song-detail-card h4 {
+  margin: 0 0 8px;
+  font-size: 0.95rem;
+  color: var(--lavender);
+}
+
+.chords-display {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chord-pill {
+  background: rgba(147, 51, 234, 0.18);
+  border: 1px solid rgba(147, 51, 234, 0.45);
+  color: var(--lavender);
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.82rem;
+}
+
+.song-lyrics-pre {
+  font-family: var(--font-sans);
+  font-size: 0.84rem;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  max-height: 180px;
+  overflow-y: auto;
+  margin: 0;
+}
+
+.song-json-drawer {
+  margin-top: 14px;
+  padding: 14px;
+  background: rgba(7, 9, 16, 0.75);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.song-textarea {
+  width: 100%;
+  background: #070a12;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text-primary);
+  padding: 10px;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  resize: vertical;
+}
+
 /* Scroll reveal animation */
 [data-reveal] {
   opacity: 0;

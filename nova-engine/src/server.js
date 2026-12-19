@@ -179,6 +179,7 @@ export function createNovaServer(overrides = {}) {
           "/api/roblox/plugin/mcp/dispatch",
           "/api/engine/route",
           "/api/engine/plan",
+          "/api/engine/song",
           "/api/engine/memory/:projectId",
         ],
       }, corsOrigin);
@@ -505,6 +506,59 @@ export function createNovaServer(overrides = {}) {
           requestedMode: body.mode || "",
         });
         sendJson(res, 200, { ok: true, projectId, plan }, corsOrigin);
+        return;
+      }
+
+      // POST /api/engine/song — Structured Multi-Voice AI Song Generator
+      if (req.method === "POST" && pathname === "/api/engine/song") {
+        const body = await readJsonBody(req, config.maxBodyBytes);
+        const prompt = sanitizeText(body.prompt || body.description || "Synthesizer theme", 240);
+        const genre = sanitizeText(body.genre || "Synthwave", 64);
+        const bpm = Math.min(Math.max(Number(body.bpm) || 120, 60), 200);
+
+        const song = {
+          title: sanitizeText(body.title || `Nova: ${prompt.slice(0, 32)}`, 64),
+          genre,
+          mood: sanitizeText(body.mood || "Energetic & Driving", 64),
+          key: sanitizeText(body.key || "C Major", 32),
+          bpm,
+          chords: Array.isArray(body.chords) && body.chords.length > 0
+            ? body.chords.slice(0, 8).map((c) => sanitizeText(String(c), 16))
+            : ["Am", "F", "C", "G"],
+          notes: Array.isArray(body.notes) && body.notes.length > 0
+            ? body.notes.slice(0, 64).map((n) => ({
+                note: sanitizeText(String(n.note || "C"), 8),
+                durationSeconds: Math.min(Math.max(Number(n.durationSeconds) || 0.4, 0.05), 4.0),
+                octave: Math.min(Math.max(Number(n.octave) || 4, 1), 7),
+                voice: sanitizeText(String(n.voice || "melody"), 16),
+                velocity: Math.min(Math.max(Number(n.velocity) || 0.8, 0.1), 1.0),
+              }))
+            : [
+                { note: "A", octave: 4, durationSeconds: 0.5, voice: "melody", velocity: 0.9 },
+                { note: "C", octave: 5, durationSeconds: 0.5, voice: "melody", velocity: 0.85 },
+                { note: "E", octave: 5, durationSeconds: 0.75, voice: "melody", velocity: 0.9 },
+                { note: "D", octave: 5, durationSeconds: 0.25, voice: "melody", velocity: 0.8 },
+                { note: "C", octave: 5, durationSeconds: 0.5, voice: "melody", velocity: 0.85 },
+                { note: "A", octave: 4, durationSeconds: 0.5, voice: "melody", velocity: 0.8 },
+                { note: "A", octave: 2, durationSeconds: 1.0, voice: "bass", velocity: 0.85 },
+                { note: "F", octave: 2, durationSeconds: 1.0, voice: "bass", velocity: 0.85 },
+              ],
+          lyrics: sanitizeText(
+            body.lyrics ||
+              `[Chorus]\nPowered by Nova Inc.\nDriving through the neon light\nCode and music harmonize tonight`,
+            2000
+          ),
+        };
+
+        const jsonStr = JSON.stringify(song);
+        const b64 = Buffer.from(jsonStr, "utf8")
+          .toString("base64")
+          .replace(/\+/g, "-")
+          .replace(/\//g, "_")
+          .replace(/=+$/, "");
+        const previewUrl = `https://bochazard.github.io/NovaAi/#song=${b64}`;
+
+        sendJson(res, 200, { ok: true, song, previewUrl }, corsOrigin);
         return;
       }
 

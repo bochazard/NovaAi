@@ -37,13 +37,13 @@ private val NovaDarkColorScheme = darkColorScheme(
     onErrorContainer = NovaTextPrimary,
 )
 
-// Crisp technical geometry — distinct from soft chatbot pills
+// Soft, approachable geometry matching ChatGPT and Claude
 val NovaShapes = Shapes(
-    extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(6.dp),
-    medium = RoundedCornerShape(10.dp),
-    large = RoundedCornerShape(12.dp),
-    extraLarge = RoundedCornerShape(16.dp),
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(22.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
 @Composable

@@ -2,31 +2,31 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// NOVA Orbital Deck — Matte Carbon-Black Void & Precision Avionics Surfaces
-val NovaObsidian = Color(0xFF06070B)
-val NovaAbyss = Color(0xFF0B0D14)
-val NovaSurface = Color(0xFF11141F)
-val NovaSurfaceElevated = Color(0xFF171B2A)
-val NovaSurfaceBright = Color(0xFF20263B)
+// Warm Editorial Dark Palette — ChatGPT clarity meets Claude warmth
+val NovaObsidian = Color(0xFF161614)        // Sidebar / code block / deep base
+val NovaAbyss = Color(0xFF1E1D1A)           // Main warm charcoal canvas
+val NovaSurface = Color(0xFF262522)         // Composer pill & soft cards
+val NovaSurfaceElevated = Color(0xFF2F2E29) // User bubble, active chips, dialogs
+val NovaSurfaceBright = Color(0xFF3A3832)   // Pressed / subtle hover tint
 
-// Primary Electric Indigo-Violet Signal & Ice Cyan Telemetry
-val NovaVioletPrimary = Color(0xFF7C5CFF)
-val NovaVioletBright = Color(0xFFA994FF)
-val NovaVioletDeep = Color(0xFF211947)
-val NovaOnViolet = Color(0xFFFFFFFF)
+// Signature Logo Purple Accent (#9333EA) + Crisp Cream Contrast (ChatGPT × Claude)
+val NovaVioletPrimary = Color(0xFF9333EA)   // Signature vibrant logo purple
+val NovaVioletBright = Color(0xFFC084FC)    // Radiant purple highlight
+val NovaVioletDeep = Color(0xFF291B3D)      // Deep purple-tinted container
+val NovaOnViolet = Color(0xFFFAF9F5)        // Soft cream text on purple
 
-val NovaLavenderGlow = Color(0xFFB794FF)
-val NovaCyanAccent = Color(0xFF38E8FF)
-val NovaCyanContainer = Color(0xFF092A36)
+val NovaLavenderGlow = Color(0xFFE9D5FF)    // Subtle soft lavender glow
+val NovaCyanAccent = Color(0xFFECEAE3)      // Crisp warm paper-white (ChatGPT contrast)
+val NovaCyanContainer = Color(0xFF2D2C27)   // Neutral warm chip container
 
-// Telemetry & Status LEDs
-val NovaEmerald = Color(0xFF2AF598)
-val NovaAmber = Color(0xFFFFB020)
-val NovaRoseError = Color(0xFFFF4D6D)
-val NovaRoseContainer = Color(0xFF3D101D)
+// Calm Muted Status Colors
+val NovaEmerald = Color(0xFF7BB094)         // Muted sage green
+val NovaAmber = Color(0xFFD9A962)           // Warm muted honey
+val NovaRoseError = Color(0xFFD96B66)       // Soft coral red
+val NovaRoseContainer = Color(0xFF342120)   // Muted coral tint background
 
-// High-Contrast Technical Ink & Hairline Frames
-val NovaTextPrimary = Color(0xFFF2F4FF)
-val NovaTextSecondary = Color(0xFF94A0C2)
-val NovaOutline = Color(0xFF2D3654)
-val NovaOutlineSubtle = Color(0xFF1E2438)
+// Warm High-Legibility Ink & Hairline Dividers
+val NovaTextPrimary = Color(0xFFECEAE3)     // Easy-on-the-eyes paper off-white
+val NovaTextSecondary = Color(0xFFA09C93)   // Calm warm secondary gray
+val NovaOutline = Color(0xFF3D3B35)         // Delicate hairline border
+val NovaOutlineSubtle = Color(0xFF2E2D28)   // Whisper divider
