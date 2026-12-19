@@ -24,6 +24,7 @@ from nova_v2 import NovaV2, NovaV2Config
 class PackedTextDataset(Dataset):
     def __init__(self, files, tokenizer, context, max_records=0):
         self.samples = []
+        self.context = context
         for filename in files:
             path = Path(filename)
             if path.suffix.lower() == ".jsonl":
@@ -61,11 +62,11 @@ class PackedTextDataset(Dataset):
 
     def __getitem__(self, index):
         chunk = self.samples[index]
-        x = torch.zeros(self.samples[0].numel(), dtype=torch.long)
-        y = torch.full_like(x, -100)
-        n = min(chunk.numel(), x.numel())
+        x = torch.zeros(self.context, dtype=torch.long)
+        y = torch.full((self.context,), -100, dtype=torch.long)
+        n = min(self.context, chunk.numel() - 1)
         x[:n] = chunk[:n]
-        y[:n - 1] = chunk[1:n]
+        y[:n] = chunk[1:n + 1]
         return x, y
 
 
