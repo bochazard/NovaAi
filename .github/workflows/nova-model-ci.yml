@@ -9,6 +9,7 @@ on:
   pull_request:
     paths:
       - "nova-model/**"
+      - "nova-engine/**"
       - ".github/workflows/nova-model-ci.yml"
   workflow_dispatch:
 
