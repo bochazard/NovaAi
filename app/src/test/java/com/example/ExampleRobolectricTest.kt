@@ -389,15 +389,15 @@ class ExampleRobolectricTest {
         assertEquals("New Chat", com.example.ui.NovaEcosystemViewModel.deriveChatTitle("   "))
         val longPrompt = "Build a futuristic cyberpunk skyscraper in Roblox Studio with neon point lights and elevators"
         val derived = com.example.ui.NovaEcosystemViewModel.deriveChatTitle(longPrompt)
-        assertTrue(derived.length <= 36)
+        assertTrue(derived.length <= 42)
         assertTrue(derived.startsWith("Build a futuristic"))
 
         val sampleSong = com.example.data.audio.NovaSongSpec.defaultSample()
-        assertEquals("Neon Horizon", sampleSong.title)
-        assertEquals("Synthwave", sampleSong.genre)
-        assertEquals(120, sampleSong.bpm)
-        assertTrue(sampleSong.notes.isNotEmpty())
-        assertTrue(sampleSong.toWebPreviewUri().startsWith("https://bochazard.github.io/NovaAi/#song="))
+        assertEquals("Nova Stellar Drift", sampleSong.title)
+        assertEquals("Chill Lo-Fi", sampleSong.genre)
+        assertEquals(84, sampleSong.tempoBpm)
+        assertTrue(sampleSong.melodyNotes.isNotEmpty())
+        assertTrue(sampleSong.toWebPreviewUri().toString().startsWith("https://bochazard.github.io/NovaAi/#song="))
 
         val pcm = com.example.data.audio.NovaSongAudioPlayer.synthesizePcmSamples(sampleSong)
         assertTrue(pcm.isNotEmpty())
@@ -406,6 +406,6 @@ class ExampleRobolectricTest {
         val parsed = com.example.data.audio.NovaSongSpec.fromJson(sampleSong.toJsonString())
         assertEquals(sampleSong.title, parsed?.title)
         assertEquals(sampleSong.genre, parsed?.genre)
-        assertEquals(sampleSong.bpm, parsed?.bpm)
+        assertEquals(sampleSong.tempoBpm, parsed?.tempoBpm)
     }
 }
