@@ -56,7 +56,7 @@ jobs:
           set -euo pipefail
           mkdir -p app/libs
           curl --fail --location --retry 3 \
-            "https://github.com/${{ github.repository }}/releases/download/discord-sdk-files/discord_partner_sdk.aar" \
+            "https://github.com/bochazard/NovaAi/releases/download/untagged-2903a2c465d427376e65/discord_partner_sdk.aar" \
             -o app/libs/discord_partner_sdk.aar
           test -s app/libs/discord_partner_sdk.aar
           python - <<'PY'
