@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -981,9 +982,7 @@ private fun FloatingComposerPill(
                         color = if (canSend) NovaCyanAccent else NovaSurfaceBright,
                         shape = CircleShape,
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .size(44.dp)
-                            .clip(CircleShape)
+                            .requiredSize(48.dp)
                             .testTag("send_engine_prompt_button"),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
