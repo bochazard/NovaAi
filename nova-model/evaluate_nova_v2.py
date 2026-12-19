@@ -17,7 +17,7 @@ from nova_v2 import NovaV2, NovaV2Config
 
 
 def normalize_answer(text):
-    text = re.sub(r"[^\\w\\s]", "", text.lower())
+    text = re.sub(r"[^\w\s]", "", text.lower())
     return " ".join(text.split())
 
 
@@ -104,7 +104,7 @@ def main():
             counts["total"] += 1
             counts["correct"] += int(matched)
         results.append(result)
-        print("\\nPROMPT:", case["prompt"], "\\nCOMPLETION:", answer, flush=True)
+        print("\nPROMPT:", case["prompt"], "\nCOMPLETION:", answer, flush=True)
 
     metrics = None
     if args.benchmark:
@@ -131,8 +131,8 @@ def main():
         "warning": "Human review required; this script is not a validated third-party benchmark."
     }, ensure_ascii=False, indent=2), encoding="utf-8")
     if metrics:
-        print("\\nSTRICT EXACT-MATCH:", metrics["correct"], "/", metrics["total"])
-    print("\\nSaved:", args.output)
+        print("\nSTRICT EXACT-MATCH:", metrics["correct"], "/", metrics["total"])
+    print("\nSaved:", args.output)
 
 
 if __name__ == "__main__":
