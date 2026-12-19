@@ -57,19 +57,13 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
 
       - name: Fetch and validate Discord SDK
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p app/libs
-          asset_id=$(gh api repos/${{ github.repository }}/releases/487526168/assets --jq '.[] | select(.name == "discord_partner_sdk.aar") | .id' 2>/dev/null || true)
-          if [ -z "${asset_id:-}" ]; then
-            release_id=$(gh api repos/${{ github.repository }}/releases --jq '.[] | select(.tag_name == "discord-sdk-files") | .id' | head -n1 || true)
-            test -n "$release_id"
-            asset_id=$(gh api repos/${{ github.repository }}/releases/$release_id/assets --jq '.[] | select(.name == "discord_partner_sdk.aar") | .id')
-          fi
-          test -n "$asset_id"
-          curl --fail --location --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "https://api.github.com/repos/${{ github.repository }}/releases/assets/$asset_id" -o app/libs/discord_partner_sdk.aar
+          curl --fail --location --retry 3 \
+            "https://github.com/${{ github.repository }}/releases/download/discord-sdk-files/discord_partner_sdk.aar" \
+            -o app/libs/discord_partner_sdk.aar
+          test -s app/libs/discord_partner_sdk.aar
           python - <<'PY'
           import zipfile
           from pathlib import Path
