@@ -55,11 +55,11 @@ The model architecture and resulting weights are NOVA project artifacts. Dataset
 
 ## NOVA v2: independent full-training path
 
-NOVA v2 is a new, incompatible architecture; it does not load v1 checkpoints. It uses RMSNorm, RoPE, grouped-query attention, SwiGLU, tied embeddings, and PyTorch scaled-dot-product attention. All weights are initialized from scratch. No pretrained model weights are fetched.
+NOVA v2 is a new, incompatible architecture; it does not load v1 checkpoints. Use the [Kaggle v2 training notebook](kaggle_train_nova_v2.ipynb) for a ready-to-run GPU workflow. It uses RMSNorm, RoPE, grouped-query attention, SwiGLU, tied embeddings, and PyTorch scaled-dot-product attention. All weights are initialized from scratch. No pretrained model weights are fetched.
 
 ### Prepare licensed data
 
-Create separate training and validation JSONL files. Each line may be either:
+Create separate training and validation JSONL files (or plain-text `.txt` corpora for pretraining). The [Kaggle v2 notebook](kaggle_train_nova_v2.ipynb) auto-discovers common filenames under `/kaggle/input`; review its selected paths before starting. Each JSONL line may be either:
 - `{"text":"A high-quality textbook passage..."}` for language-model pretraining.
 - `{"prompt":"A user instruction","response":"A verified, high-quality answer"}` for supervised instruction examples.
 
