@@ -110,7 +110,7 @@ def tokenizer_command(args):
     spm.SentencePieceTrainer.train(
         input=str(source), model_prefix=str(output), vocab_size=args.vocab_size,
         model_type="bpe", character_coverage=0.9995, pad_id=0, unk_id=1,
-        bos_id=2, eos_id=3, shuffle_input_sentence=True, hard_vocab_limit=False,
+        bos_id=2, eos_id=3, shuffle_input_sentence=True, hard_vocab_limit=True,
     )
     print(f"Tokenizer saved: {output}.model")
 
@@ -265,7 +265,7 @@ def main():
     tok = sub.add_parser("tokenizer")
     tok.add_argument("--input", required=True)
     tok.add_argument("--output", required=True)
-    tok.add_argument("--vocab-size", type=int, default=8000)
+    tok.add_argument("--vocab-size", type=int, default=100000)
     tok.set_defaults(run=tokenizer_command)
     train = sub.add_parser("train")
     train.add_argument("--data", required=True)
