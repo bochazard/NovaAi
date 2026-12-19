@@ -2,6 +2,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import torch
@@ -9,6 +10,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).parent))
 from nova_v2 import NovaV2, NovaV2Config
 from train_nova_v2 import PackedTextDataset
+from evaluate_nova_v2 import normalize_answer
 
 
 class FakeTokenizer:
@@ -50,6 +52,18 @@ class NovaV2Tests(unittest.TestCase):
         targets = torch.full_like(ids, -100)
         with self.assertRaisesRegex(ValueError, "no supervised tokens"):
             self.model(ids, targets, return_logits=False)
+
+
+    def test_generation_stops_on_eos(self):
+        ids = torch.randint(0, self.config.vocab_size, (1, 5))
+        eos_id = 7
+        with patch("torch.multinomial", return_value=torch.tensor([[eos_id]])):
+            result = self.model.generate(ids.clone(), max_new_tokens=10, top_k=5, eos_token_id=eos_id)
+        self.assertEqual(tuple(result.shape), (1, 6))
+        self.assertEqual(int(result[0, -1]), eos_id)
+
+    def test_benchmark_answer_normalization(self):
+        self.assertEqual(normalize_answer("  The Answer: 4!  "), "the answer 4")
 
     def test_generation_preserves_prompt(self):
         ids = torch.randint(0, self.config.vocab_size, (1, 5))
