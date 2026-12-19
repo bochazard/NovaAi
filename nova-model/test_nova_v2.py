@@ -1,4 +1,6 @@
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -6,6 +8,15 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).parent))
 from nova_v2 import NovaV2, NovaV2Config
+from train_nova_v2 import PackedTextDataset
+
+
+class FakeTokenizer:
+    def eos_id(self):
+        return 1
+
+    def encode(self, text, out_type=int):
+        return [ord(char) % 100 + 2 for char in text]
 
 
 class NovaV2Tests(unittest.TestCase):
@@ -46,6 +57,39 @@ class NovaV2Tests(unittest.TestCase):
         bad = NovaV2Config(vocab_size=128, width=64, query_heads=4, kv_heads=3)
         with self.assertRaises(ValueError):
             bad.validate()
+
+    def test_instruction_dataset_masks_prompt_and_trains_response(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sft.jsonl"
+            record = {"prompt": "Say hello", "response": "Hello there"}
+            path.write_text(json.dumps(record) + "\\n", encoding="utf-8")
+            tokenizer = FakeTokenizer()
+            dataset = PackedTextDataset([path], tokenizer, context=128)
+            x, y = dataset[0]
+            prefix = "### Instruction:\\nSay hello\\n### Response:\\n"
+            prefix_len = len(tokenizer.encode(prefix, out_type=int))
+            self.assertTrue(torch.all(y[:prefix_len - 1] == -100).item())
+            self.assertNotEqual(int(y[prefix_len - 1]), -100)
+            self.assertEqual(dataset.prompt_response_records, 1)
+
+    def test_long_instruction_does_not_create_empty_loss_chunks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "long.jsonl"
+            path.write_text(json.dumps({
+                "prompt": "long " * 30,
+                "response": "answer",
+            }) + "\\n", encoding="utf-8")
+            dataset = PackedTextDataset([path], FakeTokenizer(), context=16)
+            self.assertGreater(len(dataset), 0)
+            for _, targets in dataset:
+                self.assertTrue(torch.any(targets != -100).item())
+
+    def test_invalid_instruction_record_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bad.jsonl"
+            path.write_text(json.dumps({"prompt": "missing response"}) + "\\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "prompt/response"):
+                PackedTextDataset([path], FakeTokenizer(), context=32)
 
 
 if __name__ == "__main__":
