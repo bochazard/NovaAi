@@ -39,6 +39,7 @@ import com.example.security.saveCustomDebugToken
 import com.example.security.switchToRecaptchaMode
 import com.example.security.verifyAppCheckToken
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.ai.type.QuotaExceededException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.TimeoutCancellationException
@@ -569,6 +570,22 @@ class NovaEcosystemViewModel(
         return sanitizedRaw
     }
 
+    private suspend fun buildCloudAiErrorMessage(e: Exception, fallback: String): String {
+        val raw = e.localizedMessage.orEmpty()
+        val lower = raw.lowercase()
+        return when {
+            e is QuotaExceededException || "resource_exhausted" in lower ||
+                "quota exceeded" in lower || "rate limit" in lower ||
+                Regex("\\b429\\b").containsMatchIn(lower) ->
+                "Google AI quota or rate limit reached for NOVA Cloud AI. Wait for the quota window to reset, or review Firebase AI Logic usage and billing."
+            Regex("\\b404\\b").containsMatchIn(lower) ->
+                "The configured NOVA Cloud AI model was not found or is not enabled for this Firebase project. Check the Firebase AI Logic model configuration."
+            Regex("\\b400\\b").containsMatchIn(lower) ->
+                "Google AI rejected the request configuration. The error has been logged for diagnosis."
+            else -> buildAppCheckErrorMessage(e, fallback)
+        }
+    }
+
     fun activeProject(): NovaProject? {
         val current = (projectsState.value as? UiState.Success)?.data ?: return null
         return current.firstOrNull { it.id == _selectedProjectId.value } ?: current.firstOrNull()
@@ -759,7 +776,7 @@ class NovaEcosystemViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "NOVA Firebase AI inference failed.", e)
-                val friendlyError = buildAppCheckErrorMessage(
+                val friendlyError = buildCloudAiErrorMessage(
                     e = e,
                     fallback = "NOVA cloud AI could not generate a response.",
                 )
