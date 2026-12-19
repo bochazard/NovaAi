@@ -6,7 +6,7 @@ This directory is a separate research project for training NOVA's own language m
 
 - A decoder-only causal Transformer implemented in PyTorch.
 - A SentencePiece BPE tokenizer trained from your corpus, targeting up to 100,000 tokens. SentencePiece may produce fewer pieces when the corpus lacks enough useful unique subwords; the trainer reports the actual vocabulary.
-- A next-token pretraining loop, validation loss, checkpoints, and text generation.
+- A next-token pretraining loop, response-only supervised fine-tuning (SFT), validation loss, safe checkpoint resume, and text generation.
 - A deliberately small starter configuration (256 hidden dimensions, 6 layers, 8 attention heads, 256-token context by default). This is an experiment, not a ChatGPT-class model.
 
 ## Run it
@@ -94,6 +94,6 @@ This produces fixed-prompt completions for human review. It is not a benchmark s
 ### Critical limitations
 
 - A model architecture and trainer are not a trained assistant. NOVA v2 must be trained on large, diverse, legally usable corpora and then instruction-tuned.
-- The supplied trainer performs causal language-model training on both plain-text and prompt/response records. Prompt tokens are included in the loss; this is not yet a specialized response-only SFT objective or preference-optimization pipeline.
+- The v2 trainer supports causal pretraining records (`text`) and response-only supervised instruction records (`prompt` + `response`). Prompt tokens remain visible as context, while their target positions are masked with `-100`; only answer tokens and the answer EOS contribute to SFT loss. Vocabulary projection for training loss is chunked to reduce peak memory on 100k-token vocabularies. Preference optimization (DPO/RLHF) is not included because it requires a curated, licensed preference-pair dataset and a separately validated reference-policy workflow.
 - No benchmark result or ChatGPT-level capability is claimed. Kaggle session limits and free GPU availability constrain training scale.
 - V1 and V2 checkpoints are incompatible. Keep the v1 `latest.pt` unchanged as a separate artifact.
