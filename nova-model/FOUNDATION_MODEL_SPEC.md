@@ -14,7 +14,7 @@ This is a long-term research program. A first Kaggle checkpoint is a training-pi
 - **Instruction tuning** teaches the pretrained model to follow user requests and respond in dialogue.
 - **Reasoning evaluation** measures whether the model solves tasks reliably; a larger parameter count alone does not guarantee this.
 
-The existing 8,000-token SentencePiece vocabulary is only a starter tokenizer setting. It does not mean the model has 8,000 parameters. The current 256-wide, 6-layer experimental network is still a small prototype.
+NOVA's SentencePiece BPE tokenizer is configured for a 100,000-token vocabulary. Vocabulary size is not parameter count or an intelligence score; the realized vocabulary is checked after training. The current 256-wide, 6-layer experimental network is still a small prototype.
 
 ## Architecture direction
 
