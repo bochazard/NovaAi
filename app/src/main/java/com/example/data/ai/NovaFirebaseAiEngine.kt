@@ -50,11 +50,10 @@ class NovaFirebaseAiEngine(
 
         fun modelForMode(assistantMode: String): String = MODEL_NAME
 
-        fun thinkingLevelForMode(assistantMode: String): ThinkingLevel =
-            when (assistantMode.uppercase()) {
-                "STUDIO_BUILDER", "DEEP_REASONING" -> ThinkingLevel.LOW
-                else -> ThinkingLevel.MINIMAL
-            }
+        // Gemini Helium currently supports MINIMAL thinking only in Firebase AI Logic.
+        // Sending LOW causes a non-retryable 400 response, which surfaced as the generic
+        // "NOVA cloud AI could not generate a response" error in Studio Builder mode.
+        fun thinkingLevelForMode(assistantMode: String): ThinkingLevel = ThinkingLevel.MINIMAL
 
         private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
         private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -368,7 +367,7 @@ class NovaFirebaseAiEngine(
 
         val rawJson = try {
             withTimeout(PRIMARY_TIMEOUT_MS) {
-                runSongGeneration(MODEL_NAME, ThinkingLevel.LOW)
+                runSongGeneration(MODEL_NAME, ThinkingLevel.MINIMAL)
             }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
