@@ -110,9 +110,13 @@ def tokenizer_command(args):
     spm.SentencePieceTrainer.train(
         input=str(source), model_prefix=str(output), vocab_size=args.vocab_size,
         model_type="bpe", character_coverage=0.9995, pad_id=0, unk_id=1,
-        bos_id=2, eos_id=3, shuffle_input_sentence=True, hard_vocab_limit=True,
+        bos_id=2, eos_id=3, shuffle_input_sentence=True, hard_vocab_limit=False,
     )
-    print(f"Tokenizer saved: {output}.model")
+    processor = spm.SentencePieceProcessor(model_file=f"{output}.model")
+    print(
+        f"Tokenizer saved: {output}.model | "
+        f"requested_vocab={args.vocab_size:,} | actual_vocab={processor.get_piece_size():,}"
+    )
 
 
 def file_sha256(path: Path) -> str:
