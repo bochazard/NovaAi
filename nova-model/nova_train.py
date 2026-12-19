@@ -212,19 +212,27 @@ def train_command(args):
     step = start_step
     last_train_loss = float("nan")
     last_val_loss = float("nan")
+    optimizer.zero_grad(set_to_none=True)
     while step < args.steps:
-        for x, y in train:
+        for batch_index, (x, y) in enumerate(train):
             x, y = x.to(device), y.to(device)
-            optimizer.zero_grad(set_to_none=True)
             with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=amp):
                 _, loss = model(x, y)
-            scaler.scale(loss).backward()
+                scaled_loss = loss / args.grad_accum
+            scaler.scale(scaled_loss).backward()
+            last_train_loss = loss.item()
+
+            # Accumulate micro-batches to reduce peak activation memory.
+            is_last_batch = batch_index == len(train) - 1
+            if (batch_index + 1) % args.grad_accum != 0 and not is_last_batch:
+                continue
+
             scaler.unscale_(optimizer)
             clip_grad_norm_(model.parameters(), 1.0)
             scaler.step(optimizer)
             scaler.update()
+            optimizer.zero_grad(set_to_none=True)
             step += 1
-            last_train_loss = loss.item()
 
             if step % args.eval_every == 0 or step == args.steps:
                 model.eval()
@@ -277,6 +285,7 @@ def main():
     train.add_argument("--out", default="artifacts/checkpoints")
     train.add_argument("--steps", type=int, default=2000)
     train.add_argument("--batch-size", type=int, default=16)
+    train.add_argument("--grad-accum", type=int, default=1, help="Micro-batches per optimizer step")
     train.add_argument("--context", type=int, default=256)
     train.add_argument("--width", type=int, default=256)
     train.add_argument("--layers", type=int, default=6)
@@ -295,8 +304,8 @@ def main():
     gen.add_argument("--top-k", type=int, default=50)
     gen.set_defaults(run=generate_command)
     args = parser.parse_args()
-    if getattr(args, "steps", 1) < 1 or getattr(args, "batch_size", 1) < 1:
-        parser.error("steps and batch-size must be positive")
+    if getattr(args, "steps", 1) < 1 or getattr(args, "batch_size", 1) < 1 or getattr(args, "grad_accum", 1) < 1:
+        parser.error("steps, batch-size, and grad-accum must be positive")
     args.run(args)
 
 
