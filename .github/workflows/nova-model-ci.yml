@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - "nova-model/**"
+      - "nova-engine/**"
       - ".github/workflows/nova-model-ci.yml"
   pull_request:
     paths:
@@ -15,6 +16,18 @@ permissions:
   contents: read
 
 jobs:
+  backend-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test NOVA Engine backend
+        working-directory: nova-engine
+        run: npm test
+
   cpu-smoke-test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
