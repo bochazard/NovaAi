@@ -5,7 +5,7 @@ This directory is a separate research project for training NOVA's own language m
 ## What is included
 
 - A decoder-only causal Transformer implemented in PyTorch.
-- A SentencePiece BPE tokenizer trained from your corpus.
+- A SentencePiece BPE tokenizer trained from your corpus, configured for a 100,000-token vocabulary.
 - A next-token pretraining loop, validation loss, checkpoints, and text generation.
 - A deliberately small starter configuration (256 hidden dimensions, 6 layers, 8 attention heads, 256-token context by default). This is an experiment, not a ChatGPT-class model.
 
@@ -15,7 +15,7 @@ Use the prepared [Kaggle GPU training notebook](kaggle_train_nova.ipynb). Open/i
 
 1. Install Python 3.10+ and `pip install -r nova-model/requirements.txt`.
 2. Prepare `data/corpus.txt` using text/code you own or are licensed to use. Do not include private user data or scrape content against its terms.
-3. Train tokenizer: `python nova-model/nova_train.py tokenizer --input data/corpus.txt --output artifacts/nova-tokenizer --vocab-size 8000`.
+3. Train tokenizer: `python nova-model/nova_train.py tokenizer --input data/corpus.txt --output artifacts/nova-tokenizer --vocab-size 100000`.
 4. Pretrain from random initialization: `python nova-model/nova_train.py train --data data/corpus.txt --tokenizer artifacts/nova-tokenizer.model --out artifacts/checkpoints`.
 5. Generate: `python nova-model/nova_train.py generate --checkpoint artifacts/checkpoints/latest.pt --tokenizer artifacts/nova-tokenizer.model --prompt "NOVA is"`.
 
