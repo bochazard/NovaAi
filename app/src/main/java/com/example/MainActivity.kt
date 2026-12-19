@@ -287,7 +287,7 @@ fun AppContent(
     } else if (standaloneEntered) {
         NovaAuthenticatedShell(
             currentUserId = "standalone_operator",
-            userEmail = "Local mode",
+            userEmail = "NOVA Server",
             firebaseReady = false,
             pendingOAuthUri = pendingOAuthUri,
             onConsumePendingOAuth = onConsumePendingOAuth,
@@ -362,6 +362,7 @@ private fun NovaAuthenticatedShell(
     val auditLogsState by viewModel.auditLogsState.collectAsStateWithLifecycle()
     val bannerFeedback by viewModel.bannerFeedback.collectAsStateWithLifecycle()
     val appCheckDiagnostics by viewModel.appCheckDiagnostics.collectAsStateWithLifecycle()
+    val serverTokenConfigured by viewModel.serverTokenConfigured.collectAsStateWithLifecycle()
 
     val projectsList = (projectsState as? UiState.Success)?.data.orEmpty()
     val activeProject = projectsList.firstOrNull { it.id == selectedProjectId } ?: projectsList.firstOrNull()
@@ -536,6 +537,8 @@ private fun NovaAuthenticatedShell(
                             isConnectingRoblox = isConnectingRoblox,
                             auditLogsState = auditLogsState,
                             appCheckDiagnostics = appCheckDiagnostics,
+                            isStandaloneMode = viewModel.isStandaloneMode,
+                            serverTokenConfigured = serverTokenConfigured,
                             projectsState = projectsState,
                             userEmail = userEmail,
                             currentUserId = currentUserId,
@@ -775,7 +778,7 @@ private fun NovaAuthenticatedShell(
                                                 ),
                                         )
                                         Text(
-                                            text = if (firebaseReady) "Synced" else "Local",
+                                            text = if (firebaseReady) "Firebase AI" else "NOVA Server",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = NovaTextSecondary,
                                         )
@@ -953,6 +956,8 @@ private fun NovaNavHost(
     isConnectingRoblox: Boolean,
     auditLogsState: UiState<List<NovaAuditLog>>,
     appCheckDiagnostics: AppCheckDiagnostics,
+    isStandaloneMode: Boolean,
+    serverTokenConfigured: Boolean,
     projectsState: UiState<List<NovaProject>>,
     userEmail: String,
     currentUserId: String,
@@ -974,6 +979,7 @@ private fun NovaNavHost(
                 streamState = streamState,
                 planState = planState,
                 appCheckDiagnostics = appCheckDiagnostics,
+                isStandaloneMode = isStandaloneMode,
                 onSelectMode = viewModel::selectReasoningMode,
                 onSendPrompt = viewModel::sendEnginePrompt,
                 onGeneratePlan = viewModel::generateAutonomousPlan,
@@ -1020,6 +1026,8 @@ private fun NovaNavHost(
             WorkspaceScreen(
                 userEmail = userEmail,
                 userId = currentUserId,
+                isStandaloneMode = isStandaloneMode,
+                serverTokenConfigured = serverTokenConfigured,
                 projectsState = projectsState,
                 activeProject = activeProject,
                 auditLogsState = auditLogsState,
@@ -1028,6 +1036,7 @@ private fun NovaNavHost(
                 onCreateProject = viewModel::createProject,
                 onUpdateProject = viewModel::updateProjectContext,
                 onDeleteProject = viewModel::deleteProject,
+                onSaveServerToken = viewModel::saveNovaServerToken,
                 onRefreshAppCheck = { viewModel.refreshAppCheckDiagnostics(forceRefresh = true) },
                 onApplyDebugToken = viewModel::applyCustomAppCheckDebugToken,
                 onGenerateDeviceDebugToken = viewModel::enableDeviceAppCheckDebugToken,

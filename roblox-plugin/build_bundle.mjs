@@ -43,16 +43,17 @@ const entrySrc = readModule("NovaConnect.server.lua")
 
 const bundle = `--!strict
 --[[
-    NOVA CONNECT v2.0.0 — Official Roblox Studio Plugin (Standalone Single-File Bundle)
+    NOVA CONNECT v2.5.0 — Official Roblox Studio Plugin (Standalone Single-File Bundle)
+    Powered by Nova Inc.
     Generated from roblox-plugin/src/ (Config, AuthClient, DataModelOps, NovaConnect.server.lua)
     Install: Save as NOVA_CONNECT.server.lua in Roblox Studio's Plugins folder.
     Features:
-      • Secure HTTPS & Bearer Token Authentication (verified handshake, masked display, fail-fast 401/403)
-      • One-Click Connection Status Bar & Auto-Reconnect
-      • Persistent Chat History Panel (/api/roblox/plugin/chat)
-      • Full Script, Instance, Property, Attribute, Tag & Atomic Batch Manipulation
-      • DIRECT TOOL DISPATCH TRIGGERS (ChangeHistoryService Ctrl+Z undo-safe)
-      • Operation & Audit Stream with Latency & Queue Telemetry
+      • Secure 6-char Pairing Code Exchange & Bearer Token Auth (HTTPS-only, fail-fast 401/403)
+      • Modern Purple Obsidian UI Widget (CHAT | SYNC | TOOLS | AUDIT)
+      • Automated Task Execution Queue (ChangeHistoryService Ctrl+Z undo-safe)
+      • Hash-Checked Script Syncing Dashboard & Auto-Sync Watcher
+      • Robust Error Reporting (structured errorCode + per-property diagnostics)
+      • Inline Chat Feedback (+ / -) Feeding NOVA Auto-Train
     Security: Trusted local allowlists only. Zero dynamic code execution. Zero hardcoded credentials.
 ]]
 
@@ -108,10 +109,10 @@ const ktFile = `package com.example.data.templates
 import com.example.data.model.DEFAULT_NOVA_BACKEND_URL
 
 /**
- * Full-featured, strict Luau source for the official NOVA CONNECT v2.0.0 Roblox Studio plugin.
+ * Full-featured, strict Luau source for the official NOVA CONNECT v2.5.0 Roblox Studio plugin.
  * Generated from roblox-plugin/src/ via roblox-plugin/build_bundle.mjs.
- * Integrates verified Bearer authentication, one-click connection handshake, and full
- * ChangeHistoryService-safe script, instance, property, attribute, tag, and batch manipulation.
+ * Integrates secure 6-char pairing, automated task execution, hash-checked script syncing,
+ * structured error reporting, and full ChangeHistoryService-safe Studio manipulation.
  */
 object NovaStudioPluginTemplate {
 

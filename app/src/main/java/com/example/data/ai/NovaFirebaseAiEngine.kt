@@ -36,6 +36,35 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 
+/** Zero-permission audio attachment payload kept comfortably below Firebase AI Logic's 20 MB inline limit. */
+data class NovaAudioAttachment(
+    val bytes: ByteArray,
+    val mimeType: String,
+    val displayName: String,
+    val sizeBytes: Long = bytes.size.toLong(),
+) {
+    companion object {
+        const val MAX_BYTES = 18 * 1024 * 1024L
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is NovaAudioAttachment) return false
+        return displayName == other.displayName &&
+            mimeType == other.mimeType &&
+            sizeBytes == other.sizeBytes &&
+            bytes.contentEquals(other.bytes)
+    }
+
+    override fun hashCode(): Int {
+        var result = bytes.contentHashCode()
+        result = 31 * result + mimeType.hashCode()
+        result = 31 * result + displayName.hashCode()
+        result = 31 * result + sizeBytes.hashCode()
+        return result
+    }
+}
+
 /** Cloud-backed NOVA inference through Firebase AI Logic. */
 class NovaFirebaseAiEngine(
     private val appContext: Context? = null,
@@ -108,10 +137,19 @@ class NovaFirebaseAiEngine(
         projectContext: String,
         recentHistory: List<Pair<String, String>>,
         attachedImage: Bitmap? = null,
+        attachedAudio: NovaAudioAttachment? = null,
+        websiteContext: String = "",
         onStatus: (String) -> Unit,
         onChunk: (String) -> Unit,
     ): String {
-        require(prompt.isNotBlank()) { "Enter a message before sending." }
+        require(prompt.isNotBlank() || attachedImage != null || attachedAudio != null) {
+            "Enter a message or attach an image/audio file before sending."
+        }
+        if (attachedAudio != null) {
+            require(attachedAudio.bytes.size <= NovaAudioAttachment.MAX_BYTES) {
+                "Audio file exceeds the 18 MB limit. Please choose a shorter clip."
+            }
+        }
 
         val initialized = runCatching {
             appContext?.let { ensureFirebaseInitialized(it) } ?: FirebaseApp.getInstance()
@@ -122,21 +160,23 @@ class NovaFirebaseAiEngine(
 
         val profileInstructions = when (assistantMode.uppercase()) {
             "STUDIO_BUILDER" -> """
-                You are NOVA Studio Builder, an expert Roblox game-development assistant.
-                Focus on Luau, Roblox Studio, architecture, gameplay systems, UI, performance,
-                replication, security, and mobile controls. Give complete, syntactically valid
-                Luau and exact Explorer locations when code is requested. Separate server and
-                client responsibilities. Validate client requests on the server. Never invent
-                object names, APIs, plugin capabilities, or successful test results.
+                You are NOVA Studio Builder, an expert Roblox game-development architect.
+                Always start Luau scripts with `--!strict`, use `task.wait`/`task.spawn`/`task.delay`
+                (never deprecated `wait`/`spawn`/`delay`), configure `Instance.new` properties before
+                assigning `.Parent`, wrap DataStore calls in `pcall` with retry backoff and `BindToClose`,
+                validate all RemoteEvent/RemoteFunction inputs on the server, never emit `loadstring`,
+                and provide exact Explorer locations plus concise Play Solo verification steps.
+                Separate server and client responsibilities and never invent object names or test results.
             """.trimIndent()
             "DEEP_REASONING" -> """
-                Solve carefully. Check assumptions and edge cases, then give a clear conclusion.
-                Never fabricate calculations, benchmarks, sources, or execution results.
+                Solve carefully. Check assumptions, edge cases, complexity, and failure modes, then give
+                a clear verified conclusion. Never fabricate calculations, benchmarks, or test results.
             """.trimIndent()
             "MCP_ORCHESTRATOR" -> """
-                Help plan safe operations across connected NOVA tools. Identify target, inputs,
-                dependencies, risk, and verification. Never claim a tool ran unless a tool result
-                confirms it. Require confirmation for destructive or externally modifying actions.
+                Plan safe, surgical engineering operations across connected NOVA tools. Specify target file,
+                inputs, dependencies, minimal diffs, security checks (auth, input validation, parameterized
+                queries, zero hardcoded secrets), and verification commands. Never claim a tool ran unless
+                a tool result confirms it. Require confirmation for destructive or externally modifying actions.
             """.trimIndent()
             else -> """
                 You are NOVA, a helpful general-purpose AI assistant. Answer the user's actual
@@ -166,6 +206,7 @@ class NovaFirebaseAiEngine(
             append("\n\n")
             append("\nTreat the MCP status above as authoritative live application state. When the user asks whether Rustudio, Roblox Studio, GitHub, or another MCP service is connected, answer from the listed connected server names and tool inventory. Do not confuse the NOVA CONNECT Roblox plugin bridge with an MCP server. If a server is connected but its tools require approval, say it is connected and explain the permission state; never say it is disconnected.")
             append("\nWhen asked to compose, write, or generate a song, music track, or soundtrack, write complete lyrics and musical chords, and emit the complete song as a fenced code block with language ```nova-song containing valid JSON with title, genre, mood, tempoBpm, key, chords, melodyNotes, bassNotes, and lyrics so the interactive audio player and web preview can render it.")
+            append("\nMultimodal recognition: You can analyze attached images (objects, UI layouts, text/OCR, colors, defects), attached music/audio clips (genre, mood, estimated tempo, instruments, vocals/lyrics, structure, sound quality), and verified website snapshots supplied in the prompt. Never fabricate details about media or websites that were not provided or failed to load.")
         }
 
         val connectedTools = NovaMcpRegistry.availableTools().take(128)
@@ -192,9 +233,17 @@ class NovaFirebaseAiEngine(
         ): Pair<String, Int> {
             val model = buildModel(modelName, level, systemInstruction, tools)
             val chat = model.startChat(history = history)
+            val promptWithWeb = buildString {
+                append(prompt)
+                if (websiteContext.isNotBlank()) {
+                    append("\n\n---\n")
+                    append(websiteContext.take(4000))
+                }
+            }
             var nextMessage = content {
                 attachedImage?.let { image(it) }
-                text(prompt)
+                attachedAudio?.let { inlineData(it.bytes, it.mimeType) }
+                text(promptWithWeb)
             }
             var toolRounds = 0
             val finalAccumulator = StringBuilder()

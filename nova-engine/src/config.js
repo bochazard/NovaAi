@@ -31,6 +31,13 @@ export function loadConfig(env = process.env) {
     rateWindowMs: 10_000,
     rateMaxRequests: Number.parseInt(env.NOVA_RATE_MAX_REQUESTS || "60", 10) || 60,
     maxContextTokens: Number.parseInt(env.NOVA_MAX_CONTEXT_TOKENS || "12000", 10) || 12_000,
+    autoTrainEnabled: env.NOVA_AUTOTRAIN_ENABLED !== "false",
+    autoTrainThreshold: Number.parseInt(env.NOVA_AUTOTRAIN_THRESHOLD || "8", 10) || 8,
+    autoTrainMinQuality: Number.parseFloat(env.NOVA_AUTOTRAIN_MIN_QUALITY || "0.55") || 0.55,
+    autoTrainIntervalMs: Number.parseInt(env.NOVA_AUTOTRAIN_INTERVAL_MS || "0", 10) || 0,
+    customModelUrl: (env.NOVA_CUSTOM_MODEL_URL || "").trim(),
+    customModelKey: (env.NOVA_CUSTOM_MODEL_KEY || "").trim(),
+    customModelName: (env.NOVA_CUSTOM_MODEL_NAME || "nova-core-custom").trim(),
     supportedActions: Object.freeze([
       "create_or_update_script",
       "read_script_source",

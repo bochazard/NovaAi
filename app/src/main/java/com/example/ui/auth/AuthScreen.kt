@@ -506,20 +506,20 @@ fun AuthScreen(
                         Text("Sign in with browser", style = MaterialTheme.typography.labelLarge)
                     }
 
-                    if (errorMessage != null) {
-                        TextButton(
-                            onClick = {
-                                errorMessage = null
-                                onEnterStandaloneMode()
-                            },
-                            modifier = Modifier.testTag("continue_local_mode_button"),
-                        ) {
-                            Text(
-                                text = "Continue without signing in",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = NovaTextSecondary,
-                            )
-                        }
+                    TextButton(
+                        onClick = {
+                            errorMessage = null
+                            onEnterStandaloneMode()
+                        },
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("enter_standalone_mode_button"),
+                    ) {
+                        Text(
+                            text = "Use NOVA Server Engine",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = NovaTextSecondary,
+                        )
                     }
                 } else {
                     Button(
@@ -534,9 +534,16 @@ fun AuthScreen(
                             .height(52.dp)
                             .testTag("enter_standalone_mode_button"),
                     ) {
-                        Text("Start chatting", style = MaterialTheme.typography.labelLarge)
+                        Text("Use NOVA Server Engine", style = MaterialTheme.typography.labelLarge)
                     }
                 }
+
+                Text(
+                    text = "Google login uses Firebase AI · Without Google uses NOVA Server Engine.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NovaTextSecondary.copy(alpha = 0.78f),
+                    textAlign = TextAlign.Center,
+                )
 
                 Spacer(Modifier.height(4.dp))
                 Text(

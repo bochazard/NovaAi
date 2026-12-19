@@ -5,6 +5,7 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -50,7 +51,9 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Route
@@ -101,6 +104,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.ai.NovaAudioAttachment
+import com.example.data.ai.NovaWebsiteAnalyzer
 import com.example.data.model.AutonomousPlanStep
 import com.example.data.model.NovaMessage
 import com.example.data.model.NovaProject
@@ -149,8 +154,9 @@ fun NovaEngineScreen(
     streamState: EngineStreamState,
     planState: PlanUiState,
     appCheckDiagnostics: AppCheckDiagnostics = AppCheckDiagnostics(),
+    isStandaloneMode: Boolean = false,
     onSelectMode: (ReasoningMode) -> Unit,
-    onSendPrompt: (String, Bitmap?) -> Unit,
+    onSendPrompt: (String, Bitmap?, NovaAudioAttachment?) -> Unit,
     onGeneratePlan: (String, String) -> Unit,
     onDispatchPlanStep: (AutonomousPlanStep) -> Unit,
     onRefreshAppCheck: () -> Unit = {},
@@ -163,7 +169,10 @@ fun NovaEngineScreen(
     var showPlanView by remember { mutableStateOf(false) }
     var promptText by remember { mutableStateOf("") }
     var attachedBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var imageError by remember { mutableStateOf<String?>(null) }
+    var attachedAudio by remember { mutableStateOf<NovaAudioAttachment?>(null) }
+    var mediaError by remember { mutableStateOf<String?>(null) }
+    var showUrlDialog by remember { mutableStateOf(false) }
+    var urlInputText by remember { mutableStateOf("") }
     var planGoalText by remember { mutableStateOf("") }
     var planTargetHint by remember { mutableStateOf("ROBLOX_STUDIO") }
     var pendingConfirmStep by remember { mutableStateOf<AutonomousPlanStep?>(null) }
@@ -177,7 +186,7 @@ fun NovaEngineScreen(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         if (uri != null) {
-            imageError = null
+            mediaError = null
             scope.launch {
                 val decoded = withContext(Dispatchers.IO) {
                     runCatching {
@@ -198,10 +207,161 @@ fun NovaEngineScreen(
                     .onSuccess { bmp -> attachedBitmap = bmp }
                     .onFailure {
                         attachedBitmap = null
-                        imageError = "Couldn't open that image. Please choose a PNG or JPEG."
+                        mediaError = "Couldn't open that image. Please choose a PNG or JPEG."
                     }
             }
         }
+    }
+
+    val audioPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            mediaError = null
+            scope.launch {
+                val loaded = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val resolver = context.contentResolver
+                        val mime = resolver.getType(uri)?.takeIf { it.startsWith("audio/") } ?: "audio/mpeg"
+                        var displayName = "Audio track"
+                        var declaredSize = -1L
+                        resolver.query(
+                            uri,
+                            arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                            null,
+                            null,
+                            null,
+                        )?.use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                                val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                                if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
+                                    displayName = cursor.getString(nameIdx).orEmpty().ifBlank { displayName }
+                                }
+                                if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                                    declaredSize = cursor.getLong(sizeIdx)
+                                }
+                            }
+                        }
+                        if (declaredSize > NovaAudioAttachment.MAX_BYTES) {
+                            error("Audio file is over 18 MB. Please pick a shorter clip.")
+                        }
+                        val bytes = resolver.openInputStream(uri)?.use { stream ->
+                            val out = java.io.ByteArrayOutputStream()
+                            val buf = ByteArray(8192)
+                            var total = 0L
+                            while (true) {
+                                val read = stream.read(buf)
+                                if (read <= 0) break
+                                total += read
+                                if (total > NovaAudioAttachment.MAX_BYTES) {
+                                    error("Audio file is over 18 MB. Please pick a shorter clip.")
+                                }
+                                out.write(buf, 0, read)
+                            }
+                            out.toByteArray()
+                        } ?: error("Couldn't read that audio file.")
+                        if (bytes.isEmpty()) error("Selected audio file is empty.")
+                        NovaAudioAttachment(
+                            bytes = bytes,
+                            mimeType = mime,
+                            displayName = displayName.take(48),
+                            sizeBytes = bytes.size.toLong(),
+                        )
+                    }
+                }
+                loaded
+                    .onSuccess { audio -> attachedAudio = audio }
+                    .onFailure { err ->
+                        attachedAudio = null
+                        mediaError = err.message ?: "Couldn't open that audio file."
+                    }
+            }
+        }
+    }
+
+    if (showUrlDialog) {
+        val urlCandidate = urlInputText.trim()
+        val isHttpsValid = runCatching {
+            NovaWebsiteAnalyzer.validateSafePublicHttpsUrl(urlCandidate, resolveDns = false)
+        }.isSuccess
+        AlertDialog(
+            onDismissRequest = { showUrlDialog = false },
+            containerColor = NovaSurfaceElevated,
+            shape = RoundedCornerShape(22.dp),
+            titleContentColor = NovaTextPrimary,
+            textContentColor = NovaTextSecondary,
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Rounded.Language, contentDescription = null, tint = NovaVioletPrimary)
+                    Text("Analyze website", style = MaterialTheme.typography.headlineSmall)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Paste a public HTTPS website link and NOVA will read and analyze it with your message.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NovaTextSecondary,
+                    )
+                    OutlinedTextField(
+                        value = urlInputText,
+                        onValueChange = { urlInputText = it },
+                        label = { Text("Website URL") },
+                        placeholder = { Text("https://example.com") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("website_url_input"),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = NovaVioletPrimary,
+                            unfocusedBorderColor = NovaOutline,
+                            focusedContainerColor = NovaObsidian,
+                            unfocusedContainerColor = NovaObsidian,
+                        ),
+                    )
+                    if (urlCandidate.isNotEmpty() && !isHttpsValid) {
+                        Text(
+                            text = "Enter a valid public https:// URL.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NovaRoseError,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val nextPrompt = if (promptText.isBlank()) {
+                            "Analyze and summarize this website: $urlCandidate"
+                        } else {
+                            "${promptText.trim()} $urlCandidate"
+                        }
+                        promptText = nextPrompt
+                        urlInputText = ""
+                        showUrlDialog = false
+                    },
+                    enabled = isHttpsValid,
+                    shape = RoundedCornerShape(99.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = NovaVioletPrimary, contentColor = NovaOnViolet),
+                    modifier = Modifier.testTag("insert_website_url_button"),
+                ) {
+                    Text("Add link", style = MaterialTheme.typography.labelLarge)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showUrlDialog = false },
+                    modifier = Modifier.minimumInteractiveComponentSize(),
+                ) {
+                    Text("Cancel", style = MaterialTheme.typography.labelLarge, color = NovaTextSecondary)
+                }
+            },
+        )
     }
 
     pendingConfirmStep?.let { step ->
@@ -237,12 +397,14 @@ fun NovaEngineScreen(
             ChatCanvasBody(
                 activeProject = activeProject,
                 selectedMode = selectedMode,
+                isStandaloneMode = isStandaloneMode,
                 messagesState = messagesState,
                 streamState = streamState,
                 promptText = promptText,
                 attachedBitmap = attachedBitmap,
-                imageError = imageError,
-                onDismissImageError = { imageError = null },
+                attachedAudio = attachedAudio,
+                mediaError = mediaError,
+                onDismissMediaError = { mediaError = null },
                 onSelectMode = onSelectMode,
                 onOpenPlanner = { showPlanView = true },
                 onOpenAppCheckRecovery = {
@@ -256,19 +418,30 @@ fun NovaEngineScreen(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     }.onFailure {
-                        imageError = "Photo picker isn't available on this device."
+                        mediaError = "Photo picker isn't available on this device."
                     }
                 },
+                onAttachAudio = {
+                    runCatching {
+                        audioPicker.launch(arrayOf("audio/*"))
+                    }.onFailure {
+                        mediaError = "Audio picker isn't available on this device."
+                    }
+                },
+                onOpenUrlDialog = { showUrlDialog = true },
                 onClearImage = { attachedBitmap = null },
+                onClearAudio = { attachedAudio = null },
                 onQuickPrompt = { promptText = it },
                 onSend = {
                     val toSend = promptText.trim()
-                    if (toSend.isNotEmpty()) {
-                        val img = attachedBitmap
+                    val img = attachedBitmap
+                    val audio = attachedAudio
+                    if (toSend.isNotEmpty() || img != null || audio != null) {
                         promptText = ""
                         attachedBitmap = null
-                        imageError = null
-                        onSendPrompt(toSend, img)
+                        attachedAudio = null
+                        mediaError = null
+                        onSendPrompt(toSend, img, audio)
                     }
                 },
             )
@@ -294,18 +467,23 @@ fun NovaEngineScreen(
 private fun ChatCanvasBody(
     activeProject: NovaProject?,
     selectedMode: ReasoningMode,
+    isStandaloneMode: Boolean,
     messagesState: UiState<List<NovaMessage>>,
     streamState: EngineStreamState,
     promptText: String,
     attachedBitmap: Bitmap?,
-    imageError: String?,
-    onDismissImageError: () -> Unit,
+    attachedAudio: NovaAudioAttachment?,
+    mediaError: String?,
+    onDismissMediaError: () -> Unit,
     onSelectMode: (ReasoningMode) -> Unit,
     onOpenPlanner: () -> Unit,
     onOpenAppCheckRecovery: () -> Unit,
     onPromptChange: (String) -> Unit,
     onAttachImage: () -> Unit,
+    onAttachAudio: () -> Unit,
+    onOpenUrlDialog: () -> Unit,
     onClearImage: () -> Unit,
+    onClearAudio: () -> Unit,
     onQuickPrompt: (String) -> Unit,
     onSend: () -> Unit,
 ) {
@@ -347,6 +525,7 @@ private fun ChatCanvasBody(
                 WelcomeEmptyCanvas(
                     activeProject = activeProject,
                     selectedMode = selectedMode,
+                    isStandaloneMode = isStandaloneMode,
                     onQuickPrompt = onQuickPrompt,
                     onOpenPlanner = onOpenPlanner,
                     onSelectMode = onSelectMode,
@@ -386,8 +565,10 @@ private fun ChatCanvasBody(
 
                         is EngineStreamState.Error -> {
                             item(key = "streaming_error") {
-                                val isAppCheckError = streamState.message.contains("App Check", ignoreCase = true) ||
-                                    streamState.message.contains("403")
+                                val isAppCheckError = !isStandaloneMode && (
+                                    streamState.message.contains("App Check", ignoreCase = true) ||
+                                        streamState.message.contains("403")
+                                    )
                                 NovaErrorBanner(
                                     message = streamState.message,
                                     actionLabel = if (isAppCheckError) "Fix connection token" else null,
@@ -403,10 +584,10 @@ private fun ChatCanvasBody(
             }
         }
 
-        if (!imageError.isNullOrBlank()) {
+        if (!mediaError.isNullOrBlank()) {
             NovaErrorBanner(
-                message = imageError,
-                onDismiss = onDismissImageError,
+                message = mediaError,
+                onDismiss = onDismissMediaError,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
         }
@@ -415,12 +596,16 @@ private fun ChatCanvasBody(
             promptText = promptText,
             selectedMode = selectedMode,
             attachedBitmap = attachedBitmap,
+            attachedAudio = attachedAudio,
             streamState = streamState,
             onPromptChange = onPromptChange,
             onSelectMode = onSelectMode,
             onOpenPlanner = onOpenPlanner,
             onAttachImage = onAttachImage,
+            onAttachAudio = onAttachAudio,
+            onOpenUrlDialog = onOpenUrlDialog,
             onClearImage = onClearImage,
+            onClearAudio = onClearAudio,
             onSend = onSend,
         )
     }
@@ -437,6 +622,7 @@ private data class StarterSuggestion(
 private fun WelcomeEmptyCanvas(
     activeProject: NovaProject?,
     selectedMode: ReasoningMode,
+    isStandaloneMode: Boolean,
     onQuickPrompt: (String) -> Unit,
     onOpenPlanner: () -> Unit,
     onSelectMode: (ReasoningMode) -> Unit,
@@ -493,6 +679,12 @@ private fun WelcomeEmptyCanvas(
             style = MaterialTheme.typography.bodySmall,
             color = NovaTextSecondary,
             textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(10.dp))
+        NovaStatusBadge(
+            label = if (isStandaloneMode) "NOVA Server Engine" else "Firebase AI · Google",
+            dotColor = if (isStandaloneMode) NovaVioletPrimary else NovaEmerald,
+            modifier = Modifier.testTag("chat_active_engine_badge"),
         )
 
         Spacer(Modifier.height(28.dp))
@@ -735,17 +927,23 @@ private fun FloatingComposerPill(
     promptText: String,
     selectedMode: ReasoningMode,
     attachedBitmap: Bitmap?,
+    attachedAudio: NovaAudioAttachment?,
     streamState: EngineStreamState,
     onPromptChange: (String) -> Unit,
     onSelectMode: (ReasoningMode) -> Unit,
     onOpenPlanner: () -> Unit,
     onAttachImage: () -> Unit,
+    onAttachAudio: () -> Unit,
+    onOpenUrlDialog: () -> Unit,
     onClearImage: () -> Unit,
+    onClearAudio: () -> Unit,
     onSend: () -> Unit,
 ) {
     var showModeMenu by remember { mutableStateOf(false) }
+    var showAttachMenu by remember { mutableStateOf(false) }
+    val detectedUrl = remember(promptText) { NovaWebsiteAnalyzer.extractFirstHttpsUrl(promptText) }
     val busy = streamState is EngineStreamState.Thinking || streamState is EngineStreamState.Streaming
-    val canSend = !busy && promptText.isNotBlank()
+    val canSend = !busy && (promptText.isNotBlank() || attachedBitmap != null || attachedAudio != null)
 
     Box(
         modifier = Modifier
@@ -764,45 +962,132 @@ private fun FloatingComposerPill(
                     .fillMaxWidth()
                     .padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 8.dp),
             ) {
-                if (attachedBitmap != null) {
+                if (attachedBitmap != null || attachedAudio != null || detectedUrl != null) {
                     Row(
                         modifier = Modifier
-                            .padding(start = 8.dp, top = 8.dp, bottom = 2.dp),
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Surface(
-                            color = NovaSurfaceElevated,
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, NovaOutlineSubtle),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(start = 6.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        if (attachedBitmap != null) {
+                            Surface(
+                                color = NovaSurfaceElevated,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, NovaOutlineSubtle),
                             ) {
-                                Image(
-                                    bitmap = attachedBitmap.asImageBitmap(),
-                                    contentDescription = "Attached photo",
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(RoundedCornerShape(10.dp)),
-                                    contentScale = ContentScale.Crop,
-                                )
-                                Text(
-                                    text = "Image attached",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = NovaTextPrimary,
-                                )
-                                IconButton(
-                                    onClick = onClearImage,
-                                    modifier = Modifier.minimumInteractiveComponentSize(),
+                                Row(
+                                    modifier = Modifier.padding(start = 6.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Image(
+                                        bitmap = attachedBitmap.asImageBitmap(),
+                                        contentDescription = "Attached photo",
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(RoundedCornerShape(10.dp)),
+                                        contentScale = ContentScale.Crop,
+                                    )
+                                    Text(
+                                        text = "Image",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = NovaTextPrimary,
+                                    )
+                                    IconButton(
+                                        onClick = onClearImage,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("remove_image_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Remove image",
+                                            tint = NovaTextSecondary,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (attachedAudio != null) {
+                            val sizeLabel = if (attachedAudio.sizeBytes >= 1024 * 1024) {
+                                String.format("%.1f MB", attachedAudio.sizeBytes / (1024f * 1024f))
+                            } else {
+                                "${(attachedAudio.sizeBytes / 1024L).coerceAtLeast(1L)} KB"
+                            }
+                            Surface(
+                                color = NovaSurfaceElevated,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, NovaVioletPrimary.copy(alpha = 0.55f)),
+                                modifier = Modifier.testTag("attached_audio_chip"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Remove image",
-                                        tint = NovaTextSecondary,
-                                        modifier = Modifier.size(16.dp),
+                                        imageVector = Icons.Rounded.MusicNote,
+                                        contentDescription = "Attached audio",
+                                        tint = NovaVioletBright,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Column {
+                                        Text(
+                                            text = attachedAudio.displayName,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = NovaTextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = sizeLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = NovaTextSecondary,
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = onClearAudio,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("remove_audio_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Remove audio",
+                                            tint = NovaTextSecondary,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (detectedUrl != null) {
+                            Surface(
+                                color = NovaVioletDeep,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, NovaVioletPrimary.copy(alpha = 0.5f)),
+                                modifier = Modifier.testTag("detected_website_chip"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Language,
+                                        contentDescription = "Website link detected",
+                                        tint = NovaVioletBright,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Text(
+                                        text = "Will read website",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = NovaVioletBright,
                                     )
                                 }
                             }
@@ -818,7 +1103,7 @@ private fun FloatingComposerPill(
                         .testTag("engine_prompt_input"),
                     placeholder = {
                         Text(
-                            text = "Message NOVA...",
+                            text = "Message NOVA, attach media, or paste https://...",
                             style = MaterialTheme.typography.bodyLarge,
                             color = NovaTextSecondary,
                         )
@@ -852,16 +1137,75 @@ private fun FloatingComposerPill(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        IconButton(
-                            onClick = onAttachImage,
-                            modifier = Modifier.testTag("attach_image_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = "Attach image",
-                                tint = NovaTextSecondary,
-                                modifier = Modifier.size(22.dp),
-                            )
+                        Box {
+                            IconButton(
+                                onClick = { showAttachMenu = true },
+                                modifier = Modifier.testTag("attach_image_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = "Attach image, music, or website",
+                                    tint = NovaTextSecondary,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showAttachMenu,
+                                onDismissRequest = { showAttachMenu = false },
+                                containerColor = NovaSurfaceElevated,
+                            ) {
+                                DropdownMenuItem(
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Image,
+                                            contentDescription = null,
+                                            tint = NovaVioletBright,
+                                        )
+                                    },
+                                    text = {
+                                        Text("Image", style = MaterialTheme.typography.labelLarge, color = NovaTextPrimary)
+                                    },
+                                    onClick = {
+                                        showAttachMenu = false
+                                        onAttachImage()
+                                    },
+                                    modifier = Modifier.testTag("attach_menu_image"),
+                                )
+                                DropdownMenuItem(
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MusicNote,
+                                            contentDescription = null,
+                                            tint = NovaVioletBright,
+                                        )
+                                    },
+                                    text = {
+                                        Text("Music / Audio", style = MaterialTheme.typography.labelLarge, color = NovaTextPrimary)
+                                    },
+                                    onClick = {
+                                        showAttachMenu = false
+                                        onAttachAudio()
+                                    },
+                                    modifier = Modifier.testTag("attach_menu_audio"),
+                                )
+                                DropdownMenuItem(
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Language,
+                                            contentDescription = null,
+                                            tint = NovaVioletBright,
+                                        )
+                                    },
+                                    text = {
+                                        Text("Website URL", style = MaterialTheme.typography.labelLarge, color = NovaTextPrimary)
+                                    },
+                                    onClick = {
+                                        showAttachMenu = false
+                                        onOpenUrlDialog()
+                                    },
+                                    modifier = Modifier.testTag("attach_menu_website"),
+                                )
+                            }
                         }
 
                         Box {

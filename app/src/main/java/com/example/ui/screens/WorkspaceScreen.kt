@@ -52,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.model.DEFAULT_NOVA_BACKEND_URL
 import com.example.data.model.NovaAuditLog
@@ -86,6 +87,8 @@ import com.example.ui.theme.NovaVioletPrimary
 fun WorkspaceScreen(
     userEmail: String,
     userId: String,
+    isStandaloneMode: Boolean = false,
+    serverTokenConfigured: Boolean = false,
     projectsState: UiState<List<NovaProject>>,
     activeProject: NovaProject?,
     auditLogsState: UiState<List<NovaAuditLog>>,
@@ -94,6 +97,7 @@ fun WorkspaceScreen(
     onCreateProject: (String, ProjectPlatform, String, String) -> Unit,
     onUpdateProject: (NovaProject, String, ProjectPlatform, String, String, String) -> Unit,
     onDeleteProject: (String) -> Unit,
+    onSaveServerToken: (String) -> Unit = {},
     onRefreshAppCheck: () -> Unit = {},
     onApplyDebugToken: (String) -> Unit = {},
     onGenerateDeviceDebugToken: () -> Unit = {},
@@ -225,19 +229,31 @@ fun WorkspaceScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     NovaStatusBadge(
-                        label = if (appCheckDiagnostics.tokenReady) "App Check verified" else "App Check pending",
-                        dotColor = if (appCheckDiagnostics.tokenReady) NovaEmerald else NovaAmber,
+                        label = if (isStandaloneMode) "NOVA Server Engine" else "Firebase AI · Google",
+                        dotColor = if (isStandaloneMode) NovaVioletPrimary else NovaEmerald,
+                        modifier = Modifier.testTag("active_ai_engine_badge"),
                     )
-                    TextButton(
-                        onClick = {
-                            onRefreshAppCheck()
-                            showAppCheckDialog = true
-                        },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("workspace_app_check_button"),
-                    ) {
-                        Text("Manage", style = MaterialTheme.typography.labelMedium, color = NovaVioletBright)
+                    if (!isStandaloneMode) {
+                        TextButton(
+                            onClick = {
+                                onRefreshAppCheck()
+                                showAppCheckDialog = true
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("workspace_app_check_button"),
+                        ) {
+                            Text(
+                                text = if (appCheckDiagnostics.tokenReady) "App Check OK" else "App Check",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (appCheckDiagnostics.tokenReady) NovaEmerald else NovaAmber,
+                            )
+                        }
+                    } else {
+                        NovaStatusBadge(
+                            label = if (serverTokenConfigured) "Token set" else "No token",
+                            dotColor = if (serverTokenConfigured) NovaEmerald else NovaAmber,
+                        )
                     }
                 }
             }
@@ -440,6 +456,86 @@ fun WorkspaceScreen(
                                     Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text("Save changes", style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                        if (isStandaloneMode) {
+                            item {
+                                var serverTokenInput by remember { mutableStateOf("") }
+                                NovaDeckPanel {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = "NOVA Server token",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = NovaTextPrimary,
+                                        )
+                                        NovaStatusBadge(
+                                            label = if (serverTokenConfigured) "Saved" else "Optional",
+                                            dotColor = if (serverTokenConfigured) NovaEmerald else NovaAmber,
+                                        )
+                                    }
+                                    Text(
+                                        text = "Used only in NOVA Server Engine mode (no Google login). Stored locally on this device to authenticate Bearer requests with your server.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = NovaTextSecondary,
+                                    )
+                                    OutlinedTextField(
+                                        value = serverTokenInput,
+                                        onValueChange = { serverTokenInput = it },
+                                        label = { Text("NOVA_SESSION_TOKEN") },
+                                        singleLine = true,
+                                        visualTransformation = PasswordVisualTransformation(),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("nova_server_token_input"),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedContainerColor = NovaObsidian,
+                                            unfocusedContainerColor = NovaObsidian,
+                                        ),
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Button(
+                                            onClick = {
+                                                onSaveServerToken(serverTokenInput)
+                                                serverTokenInput = ""
+                                            },
+                                            enabled = serverTokenInput.isNotBlank(),
+                                            shape = RoundedCornerShape(99.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = NovaVioletPrimary,
+                                                contentColor = NovaOnViolet,
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                                .testTag("save_nova_server_token_button"),
+                                        ) {
+                                            Text("Save token", style = MaterialTheme.typography.labelLarge)
+                                        }
+                                        if (serverTokenConfigured) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    onSaveServerToken("")
+                                                    serverTokenInput = ""
+                                                },
+                                                shape = RoundedCornerShape(99.dp),
+                                                border = BorderStroke(1.dp, NovaOutline),
+                                                modifier = Modifier
+                                                    .height(48.dp)
+                                                    .testTag("clear_nova_server_token_button"),
+                                            ) {
+                                                Text("Clear", style = MaterialTheme.typography.labelLarge)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

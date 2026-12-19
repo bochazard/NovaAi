@@ -53,7 +53,13 @@ const REASONING_KEYWORDS = [
  * - External codebase/API/verification tasks route strictly to MCP_PROTOCOL.
  * - Pure analysis/Q&A routes to ENGINE_REASONING.
  */
-export function routeRequest({ prompt = "", requestedMode = "", targetPlatform = "", actionType = "" } = {}) {
+export function routeRequest({
+  prompt = "",
+  requestedMode = "",
+  targetPlatform = "",
+  actionType = "",
+  autoTrainAdapter = null,
+} = {}) {
   const cleanPrompt = sanitizeText(prompt, 12_000);
   const lower = cleanPrompt.toLowerCase();
   const normalizedPlatform = sanitizeText(targetPlatform, 40).toUpperCase();
@@ -63,6 +69,12 @@ export function routeRequest({ prompt = "", requestedMode = "", targetPlatform =
   const mcpScore = MCP_KEYWORDS.reduce((n, kw) => n + (lower.includes(kw) ? 1 : 0), 0);
   const reasoningScore = REASONING_KEYWORDS.reduce((n, kw) => n + (lower.includes(kw) ? 1 : 0), 0);
 
+  const learnedPrediction =
+    autoTrainAdapter && typeof autoTrainAdapter.predictMode === "function"
+      ? autoTrainAdapter.predictMode(cleanPrompt)
+      : null;
+
+  const hasStrongRuleSignal = Math.max(studioScore, mcpScore, reasoningScore) > 0;
   let modeKey = MODEL_ROUTING_TABLE[requestedMode] ? requestedMode : "";
   if (!modeKey) {
     if (normalizedPlatform === "ROBLOX_STUDIO" || studioScore > Math.max(mcpScore, reasoningScore)) {
@@ -71,6 +83,13 @@ export function routeRequest({ prompt = "", requestedMode = "", targetPlatform =
       modeKey = "MCP_ORCHESTRATOR";
     } else if (reasoningScore > 0) {
       modeKey = "DEEP_REASONING";
+    } else if (
+      learnedPrediction &&
+      learnedPrediction.confidence >= 0.55 &&
+      MODEL_ROUTING_TABLE[learnedPrediction.mode]
+    ) {
+      // Use the auto-trained NOVA router adapter when rules have no explicit match.
+      modeKey = learnedPrediction.mode;
     } else {
       modeKey = "ARCHITECT";
     }
@@ -114,6 +133,11 @@ export function routeRequest({ prompt = "", requestedMode = "", targetPlatform =
 
   const profile = MODEL_ROUTING_TABLE[modeKey];
   const requiresConfirmation = resolvedAction === "delete_instance" || /\b(delete|drop|remove|wipe)\b/.test(lower);
+  const baseConfidence = Math.min(0.98, 0.62 + Math.max(studioScore, mcpScore, reasoningScore) * 0.08);
+  const confidence =
+    !hasStrongRuleSignal && learnedPrediction && learnedPrediction.mode === profile.mode
+      ? Math.max(baseConfidence, learnedPrediction.confidence)
+      : baseConfidence;
 
   return {
     mode: profile.mode,
@@ -125,7 +149,14 @@ export function routeRequest({ prompt = "", requestedMode = "", targetPlatform =
     resolvedAction,
     mcpToolName,
     requiresConfirmation,
-    confidence: Math.min(0.98, 0.62 + Math.max(studioScore, mcpScore, reasoningScore) * 0.08),
+    confidence: Number(confidence.toFixed(4)),
+    adapterVersion: learnedPrediction?.adapterVersion || 0,
+    learnedPrediction: learnedPrediction
+      ? {
+          mode: learnedPrediction.mode,
+          confidence: learnedPrediction.confidence,
+        }
+      : null,
     isolationRule:
       channel === "STUDIO_PLUGIN"
         ? "Roblox Studio mutations execute strictly via NOVA_CONNECT.server.lua."

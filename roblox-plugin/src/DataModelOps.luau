@@ -1,8 +1,9 @@
 --!strict
 --[[
-    NOVA CONNECT v2.0.0 — Safe DataModel Operations Engine
+    NOVA CONNECT v2.5.0 — Safe DataModel Operations, Script Sync & Diagnostic Engine
     Full support for script, instance, property, attribute, tag, and atomic batch manipulation.
     Every mutation executes inside ChangeHistoryService recordings for native Ctrl+Z undo.
+    Provides structured error codes, per-property failure diagnostics, and hash-based script syncing.
     Zero dynamic code execution (no loadstring). Strict allowlists for services, classes, and properties.
 ]]
 
@@ -11,14 +12,81 @@ local CollectionService = game:GetService("CollectionService")
 local Selection = game:GetService("Selection")
 local Config = require(script.Parent.Config)
 
+export type PropertyFailure = {
+    property: string,
+    reason: string,
+    expectedType: string?,
+    receivedType: string,
+}
+
+export type ScriptSyncEntry = {
+    path: string,
+    name: string,
+    className: string,
+    lines: number,
+    bytes: number,
+    hash: string,
+    source: string,
+}
+
 export type OpResult = {
     ok: boolean,
     action: string,
     summary: string,
+    errorCode: string?,
+    failedProperties: { PropertyFailure }?,
+    durationMs: number,
     data: any?,
 }
 
 local DataModelOps = {}
+
+local function fail(
+    action: string,
+    errorCode: string,
+    summary: string,
+    failedProps: { PropertyFailure }?,
+    data: any?
+): OpResult
+    return {
+        ok = false,
+        action = action,
+        errorCode = errorCode,
+        summary = summary,
+        failedProperties = failedProps,
+        durationMs = 0,
+        data = data,
+    }
+end
+
+local function succeed(action: string, summary: string, data: any?, failedProps: { PropertyFailure }?): OpResult
+    return {
+        ok = true,
+        action = action,
+        errorCode = nil,
+        summary = summary,
+        failedProperties = if failedProps and #failedProps > 0 then failedProps else nil,
+        durationMs = 0,
+        data = data,
+    }
+end
+
+-- Lightweight deterministic FNV-1a style hash for change detection during script sync.
+function DataModelOps.computeHash(text: string): string
+    local h = 2166136261
+    local len = #text
+    for i = 1, len do
+        h = bit32.bxor(h, string.byte(text, i))
+        h = (h * 16777619) % 4294967296
+    end
+    return string.format("%08x", h) .. ":" .. tostring(len)
+end
+
+local function countLines(text: string): number
+    if text == "" then return 0 end
+    local _, count = string.gsub(text, "\n", "\n")
+    return count + 1
+end
 
 local function parsePathSegments(rawPath: string): { string }
     local segments: { string } = {}
@@ -54,30 +122,30 @@ local function parsePathSegments(rawPath: string): { string }
     return segments
 end
 
-function DataModelOps.resolvePath(rawPath: string): (Instance?, string?)
+function DataModelOps.resolvePath(rawPath: string): (Instance?, string?, string?)
     local segments = parsePathSegments(rawPath)
     if #segments == 0 then
-        return nil, "Target path must start with an allowlisted Roblox service (e.g. Workspace, ServerScriptService)."
+        return nil, "INVALID_PATH", "Target path must start with an allowlisted service (e.g. Workspace, ServerScriptService)."
     end
     local rootName = segments[1]
     if not Config.ALLOWED_SERVICES[rootName] then
-        return nil, "Service '" .. rootName .. "' is not in the NOVA CONNECT allowlist."
+        return nil, "SERVICE_BLOCKED", "Service '" .. rootName .. "' is not in the NOVA CONNECT allowlist."
     end
     local okSvc, svc = pcall(function()
         return game:GetService(rootName)
     end)
     if not okSvc or not svc then
-        return nil, "Could not access service '" .. rootName .. "'."
+        return nil, "INSTANCE_NOT_FOUND", "Could not access service '" .. rootName .. "'."
     end
     local current: Instance = svc
     for idx = 2, #segments do
         local nextChild = current:FindFirstChild(segments[idx])
         if not nextChild then
-            return nil, "Instance segment '" .. segments[idx] .. "' not found under " .. current:GetFullName()
+            return nil, "INSTANCE_NOT_FOUND", "Segment '" .. segments[idx] .. "' not found under " .. current:GetFullName()
         end
         current = nextChild
     end
-    return current, nil
+    return current, nil, nil
 end
 
 local function isTopLevelService(inst: Instance): boolean
@@ -105,12 +173,10 @@ end
 
 function DataModelOps.decodePropertyValue(key: string, val: any): any
     if typeof(val) == "string" then
-        -- Hex Color3
         if (key == "Color" or string.sub(key, -6) == "Color3" or key == "BackgroundColor3" or key == "TextColor3" or key == "BorderColor3" or key == "ImageColor3" or key == "FillColor" or key == "OutlineColor") and string.sub(val, 1, 1) == "#" then
             local parsed = parseHexColor(val)
             if parsed then return parsed end
         end
-        -- Explicit Enum string e.g. "Enum.Material.Neon"
         local enumType, enumItem = string.match(val, "^Enum%.([%w_]+)%.([%w_]+)$")
         if enumType and enumItem then
             local enumOk, resolved = pcall(function()
@@ -118,7 +184,6 @@ function DataModelOps.decodePropertyValue(key: string, val: any): any
             end)
             if enumOk and resolved ~= nil then return resolved end
         end
-        -- Shorthand Material / Font / SortOrder / HorizontalAlignment enums
         if key == "Material" then
             local ok, mat = pcall(function() return (Enum.Material :: any)[val] end)
             if ok and mat then return mat end
@@ -143,12 +208,10 @@ function DataModelOps.decodePropertyValue(key: string, val: any): any
         end
         return val
     elseif typeof(val) == "table" then
-        -- Instance Reference: { __ref = "Workspace.Beacon" }
         if typeof(val.__ref) == "string" then
             local target = DataModelOps.resolvePath(val.__ref)
             return target
         end
-        -- Explicit tagged type wrappers
         if val.__type == "CFrame" and typeof(val.position) == "table" then
             local p = val.position
             local base = CFrame.new(tonumber(p[1]) or 0, tonumber(p[2]) or 0, tonumber(p[3]) or 0)
@@ -205,7 +268,6 @@ function DataModelOps.decodePropertyValue(key: string, val: any): any
             end
         end
 
-        -- Array conventions for compact JSON payloads
         local len = #val
         if len == 12 and key == "CFrame" then
             return CFrame.new(
@@ -263,45 +325,75 @@ function DataModelOps.encodePropertyValue(val: any): any
     return tostring(val)
 end
 
-function DataModelOps.applyProperties(inst: Instance, props: { [string]: any }): ({ string }, { string })
+function DataModelOps.applyProperties(inst: Instance, props: { [string]: any }): ({ string }, { PropertyFailure })
     local applied: { string } = {}
-    local failed: { string } = {}
+    local failed: { PropertyFailure } = {}
     for key, rawVal in pairs(props) do
         local propName = tostring(key)
         if Config.BLOCKED_PROPERTIES[propName] == true then
-            table.insert(failed, propName .. " (blocked)")
+            table.insert(failed, {
+                property = propName,
+                reason = "Blocked protected property (use dedicated action).",
+                expectedType = nil,
+                receivedType = typeof(rawVal),
+            })
         else
             local decoded = DataModelOps.decodePropertyValue(propName, rawVal)
+            local readOk, currentVal = pcall(function()
+                return (inst :: any)[propName]
+            end)
+            local expectedType = if readOk then typeof(currentVal) else nil
+
             local ok, err = pcall(function()
-                -- Use UDim2 when assigning Size/Position on GuiObject with 4-tuple or 2-scale table
                 (inst :: any)[propName] = decoded
             end)
             if ok then
                 table.insert(applied, propName)
             else
-                table.insert(failed, propName .. " (" .. string.sub(tostring(err), 1, 60) .. ")")
+                table.insert(failed, {
+                    property = propName,
+                    reason = string.sub(tostring(err), 1, 140),
+                    expectedType = expectedType,
+                    receivedType = typeof(decoded),
+                })
             end
         end
     end
     return applied, failed
 end
 
-local function countLines(text: string): number
-    if text == "" then return 0 end
-    local _, count = string.gsub(text, "\n", "\n")
-    return count + 1
+local function formatPropertyFailures(failed: { PropertyFailure }): string
+    local parts: { string } = {}
+    for _, f in ipairs(failed) do
+        local typeNote = if f.expectedType and f.expectedType ~= f.receivedType
+            then (" [expected " .. f.expectedType .. ", got " .. f.receivedType .. "]")
+            else ""
+        table.insert(parts, f.property .. typeNote .. ": " .. f.reason)
+    end
+    return table.concat(parts, "; ")
 end
 
 local function setScriptSource(inst: LuaSourceContainer, source: string)
     (inst :: any).Source = source
 end
 
-local function applyAttributesAndTags(inst: Instance, op: { [string]: any })
+local function applyAttributesAndTags(inst: Instance, op: { [string]: any }): { PropertyFailure }
+    local attrErrors: { PropertyFailure } = {}
     if typeof(op.attributes) == "table" then
         for k, v in pairs(op.attributes) do
-            pcall(function()
-                inst:SetAttribute(tostring(k), DataModelOps.decodePropertyValue(tostring(k), v))
+            local attrKey = tostring(k)
+            local decoded = DataModelOps.decodePropertyValue(attrKey, v)
+            local ok, err = pcall(function()
+                inst:SetAttribute(attrKey, decoded)
             end)
+            if not ok then
+                table.insert(attrErrors, {
+                    property = "attr:" .. attrKey,
+                    reason = string.sub(tostring(err), 1, 120),
+                    expectedType = nil,
+                    receivedType = typeof(decoded),
+                })
+            end
         end
     end
     if typeof(op.tags) == "table" then
@@ -311,11 +403,12 @@ local function applyAttributesAndTags(inst: Instance, op: { [string]: any })
             end
         end
     end
+    return attrErrors
 end
 
-local function buildChildTree(parentInst: Instance, childrenSpec: { any }): (number, { string })
+local function buildChildTree(parentInst: Instance, childrenSpec: { any }): (number, { PropertyFailure })
     local createdCount = 0
-    local errors: { string } = {}
+    local errors: { PropertyFailure } = {}
     for _, spec in ipairs(childrenSpec) do
         if typeof(spec) == "table" then
             local cls = tostring(spec.className or "Folder")
@@ -329,13 +422,18 @@ local function buildChildTree(parentInst: Instance, childrenSpec: { any }): (num
                     if typeof(spec.properties) == "table" then
                         local _, propFailed = DataModelOps.applyProperties(child, spec.properties)
                         for _, pf in ipairs(propFailed) do
-                            table.insert(errors, child.Name .. "." .. pf)
+                            pf.property = child.Name .. "." .. pf.property
+                            table.insert(errors, pf)
                         end
                     end
                     if typeof(spec.source) == "string" and child:IsA("LuaSourceContainer") then
                         setScriptSource(child :: LuaSourceContainer, spec.source)
                     end
-                    applyAttributesAndTags(child, spec)
+                    local attrErrs = applyAttributesAndTags(child, spec)
+                    for _, ae in ipairs(attrErrs) do
+                        ae.property = child.Name .. "." .. ae.property
+                        table.insert(errors, ae)
+                    end
                     child.Parent = parentInst
                     createdCount += 1
                     if typeof(spec.children) == "table" then
@@ -344,10 +442,20 @@ local function buildChildTree(parentInst: Instance, childrenSpec: { any }): (num
                         for _, se in ipairs(subErrors) do table.insert(errors, se) end
                     end
                 else
-                    table.insert(errors, "Failed creating " .. cls)
+                    table.insert(errors, {
+                        property = cls,
+                        reason = "Instance.new failed: " .. tostring(childOrErr),
+                        expectedType = nil,
+                        receivedType = "Instance",
+                    })
                 end
             else
-                table.insert(errors, "Disallowed child class: " .. cls)
+                table.insert(errors, {
+                    property = cls,
+                    reason = "Disallowed child className.",
+                    expectedType = "AllowlistedClass",
+                    receivedType = cls,
+                })
             end
         end
     end
@@ -355,7 +463,7 @@ local function buildChildTree(parentInst: Instance, childrenSpec: { any }): (num
 end
 
 -- =========================================================================
--- Explorer Snapshot Collector
+-- Explorer Snapshot & Script Sync Scanner
 -- =========================================================================
 function DataModelOps.buildExplorerSnapshot(maxChildrenPerService: number?): { [string]: { string } }
     local limit = maxChildrenPerService or 40
@@ -380,29 +488,59 @@ function DataModelOps.buildExplorerSnapshot(maxChildrenPerService: number?): { [
     return tree
 end
 
+function DataModelOps.collectScriptsForSync(maxScripts: number?): { ScriptSyncEntry }
+    local limit = maxScripts or Config.MAX_SYNC_SCRIPTS
+    local scripts: { ScriptSyncEntry } = {}
+    for _, svcName in ipairs(Config.SCRIPT_SYNC_SERVICES) do
+        if #scripts >= limit then break end
+        local ok, svc = pcall(function() return game:GetService(svcName) end)
+        if ok and svc then
+            local descendants = svc:GetDescendants()
+            for _, inst in ipairs(descendants) do
+                if #scripts >= limit then break end
+                if inst:IsA("LuaSourceContainer") then
+                    local srcOk, src = pcall(function() return tostring((inst :: any).Source or "") end)
+                    if srcOk and #src <= Config.MAX_SCRIPT_SOURCE_BYTES then
+                        table.insert(scripts, {
+                            path = inst:GetFullName(),
+                            name = inst.Name,
+                            className = inst.ClassName,
+                            lines = countLines(src),
+                            bytes = #src,
+                            hash = DataModelOps.computeHash(src),
+                            source = string.sub(src, 1, 40000),
+                        })
+                    end
+                end
+            end
+        end
+    end
+    return scripts
+end
+
 -- =========================================================================
 -- Single Operation Dispatcher (Internal, wrapped by execute())
 -- =========================================================================
 local function runOperationInner(op: { [string]: any }): OpResult
     local action = tostring(op.action or "")
     if not Config.SUPPORTED_ACTIONS[action] then
-        return { ok = false, action = action, summary = "Unsupported action: " .. action, data = nil }
+        return fail(action, "INVALID_ACTION", "Unsupported action: " .. action)
     end
 
     -- 1. SCRIPT MANIPULATION ------------------------------------------------
     if action == "create_or_update_script" then
-        local parentInst, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or "ServerScriptService"))
+        local parentInst, pathCode, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or "ServerScriptService"))
         if not parentInst then
-            return { ok = false, action = action, summary = pathErr or "Parent path not found.", data = nil }
+            return fail(action, pathCode or "INSTANCE_NOT_FOUND", pathErr or "Parent path not found.")
         end
         local name = tostring(op.name or "NovaScript")
         local className = tostring(op.className or "Script")
         if not Config.ALLOWED_SCRIPT_CLASSES[className] then
-            return { ok = false, action = action, summary = "Invalid script className: " .. className, data = nil }
+            return fail(action, "CLASS_BLOCKED", "Invalid script className: " .. className)
         end
         local source = tostring(op.source or "")
         if #source > Config.MAX_SCRIPT_SOURCE_BYTES then
-            return { ok = false, action = action, summary = "Script source exceeds maximum allowed size.", data = nil }
+            return fail(action, "SCRIPT_TOO_LARGE", "Script source exceeds maximum allowed size (" .. tostring(Config.MAX_SCRIPT_SOURCE_BYTES) .. " bytes).")
         end
         local existing = parentInst:FindFirstChild(name)
         local scriptInst: LuaSourceContainer
@@ -411,12 +549,11 @@ local function runOperationInner(op: { [string]: any }): OpResult
             if existing:IsA("LuaSourceContainer") then
                 scriptInst = existing
             else
-                return {
-                    ok = false,
-                    action = action,
-                    summary = "Cannot overwrite non-script instance '" .. existing:GetFullName() .. "' (" .. existing.ClassName .. ").",
-                    data = nil,
-                }
+                return fail(
+                    action,
+                    "SCRIPT_TYPE_CONFLICT",
+                    "Cannot overwrite non-script '" .. existing:GetFullName() .. "' (" .. existing.ClassName .. ")."
+                )
             end
         else
             scriptInst = Instance.new(className) :: LuaSourceContainer
@@ -425,82 +562,101 @@ local function runOperationInner(op: { [string]: any }): OpResult
             createdNew = true
         end
         setScriptSource(scriptInst, source)
+        local failedProps: { PropertyFailure } = {}
         if typeof(op.properties) == "table" then
-            DataModelOps.applyProperties(scriptInst, op.properties)
+            local _, pf = DataModelOps.applyProperties(scriptInst, op.properties)
+            for _, item in ipairs(pf) do table.insert(failedProps, item) end
         end
-        applyAttributesAndTags(scriptInst, op)
+        local attrErrs = applyAttributesAndTags(scriptInst, op)
+        for _, item in ipairs(attrErrs) do table.insert(failedProps, item) end
         Selection:Set({ scriptInst })
         local lines = countLines(source)
-        return {
-            ok = true,
-            action = action,
-            summary = (if createdNew then "Created " else "Updated ") .. scriptInst:GetFullName() .. " (" .. tostring(lines) .. " lines)",
-            data = { fullName = scriptInst:GetFullName(), className = scriptInst.ClassName, lines = lines, created = createdNew },
-        }
+        local hash = DataModelOps.computeHash(source)
+        local note = if #failedProps > 0 then (" | warnings: " .. formatPropertyFailures(failedProps)) else ""
+        return succeed(
+            action,
+            (if createdNew then "Created " else "Updated ") .. scriptInst:GetFullName() .. " (" .. tostring(lines) .. " lines)" .. note,
+            { fullName = scriptInst:GetFullName(), className = scriptInst.ClassName, lines = lines, hash = hash, created = createdNew },
+            failedProps
+        )
 
     elseif action == "read_script_source" then
-        local targetInst, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or ""))
-        if not targetInst or not targetInst:IsA("LuaSourceContainer") then
-            return { ok = false, action = action, summary = pathErr or "Target is not a Script, LocalScript, or ModuleScript.", data = nil }
+        local targetInst, pathCode, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or ""))
+        if not targetInst then
+            return fail(action, pathCode or "INSTANCE_NOT_FOUND", pathErr or "Target script not found.")
+        end
+        if not targetInst:IsA("LuaSourceContainer") then
+            return fail(action, "TYPE_MISMATCH", targetInst:GetFullName() .. " is a " .. targetInst.ClassName .. ", not a script.")
         end
         local src = tostring((targetInst :: any).Source or "")
-        return {
-            ok = true,
-            action = action,
-            summary = "Read " .. targetInst:GetFullName() .. " (" .. tostring(countLines(src)) .. " lines)",
-            data = { fullName = targetInst:GetFullName(), className = targetInst.ClassName, lines = countLines(src), source = string.sub(src, 1, 50000) },
-        }
+        return succeed(
+            action,
+            "Read " .. targetInst:GetFullName() .. " (" .. tostring(countLines(src)) .. " lines)",
+            {
+                fullName = targetInst:GetFullName(),
+                className = targetInst.ClassName,
+                lines = countLines(src),
+                hash = DataModelOps.computeHash(src),
+                source = string.sub(src, 1, 50000),
+            }
+        )
 
     elseif action == "patch_script" then
-        local targetInst, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or ""))
-        if not targetInst or not targetInst:IsA("LuaSourceContainer") then
-            return { ok = false, action = action, summary = pathErr or "Target script not found.", data = nil }
+        local targetInst, pathCode, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or ""))
+        if not targetInst then
+            return fail(action, pathCode or "INSTANCE_NOT_FOUND", pathErr or "Target script not found.")
+        end
+        if not targetInst:IsA("LuaSourceContainer") then
+            return fail(action, "TYPE_MISMATCH", targetInst:GetFullName() .. " is not a LuaSourceContainer.")
         end
         local patch = op.patch
         if typeof(patch) ~= "table" then
-            return { ok = false, action = action, summary = "patch object { find, replace } is required.", data = nil }
+            return fail(action, "INVALID_PAYLOAD", "patch object { find, replace } is required.")
         end
         local findStr = tostring(patch.find or "")
         local replaceStr = tostring(patch.replace or "")
         if findStr == "" then
-            return { ok = false, action = action, summary = "patch.find cannot be empty.", data = nil }
+            return fail(action, "INVALID_PAYLOAD", "patch.find cannot be empty.")
         end
         local currentSrc = tostring((targetInst :: any).Source or "")
         local startIdx, endIdx = string.find(currentSrc, findStr, 1, true)
         if not startIdx or not endIdx then
-            return { ok = false, action = action, summary = "Patch target snippet not found in " .. targetInst:GetFullName(), data = nil }
+            return fail(action, "PATCH_NOT_FOUND", "Patch target snippet not found in " .. targetInst:GetFullName())
         end
         local updatedSrc = string.sub(currentSrc, 1, startIdx - 1) .. replaceStr .. string.sub(currentSrc, endIdx + 1)
+        if #updatedSrc > Config.MAX_SCRIPT_SOURCE_BYTES then
+            return fail(action, "SCRIPT_TOO_LARGE", "Patched script exceeds maximum allowed size.")
+        end
         setScriptSource(targetInst :: LuaSourceContainer, updatedSrc)
         Selection:Set({ targetInst })
-        return {
-            ok = true,
-            action = action,
-            summary = "Patched " .. targetInst:GetFullName() .. " (" .. tostring(countLines(updatedSrc)) .. " lines)",
-            data = { fullName = targetInst:GetFullName(), lines = countLines(updatedSrc) },
-        }
+        return succeed(
+            action,
+            "Patched " .. targetInst:GetFullName() .. " (" .. tostring(countLines(updatedSrc)) .. " lines)",
+            { fullName = targetInst:GetFullName(), lines = countLines(updatedSrc), hash = DataModelOps.computeHash(updatedSrc) }
+        )
 
     -- 2. INSTANCE MANIPULATION ----------------------------------------------
     elseif action == "create_instance" then
         local className = tostring(op.className or "Folder")
         if not Config.ALLOWED_CLASSES[className] then
-            return { ok = false, action = action, summary = "Class not in allowlist: " .. className, data = nil }
+            return fail(action, "CLASS_BLOCKED", "Class not in allowlist: " .. className)
         end
-        local parentInst, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or "Workspace"))
+        local parentInst, pathCode, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or "Workspace"))
         if not parentInst then
-            return { ok = false, action = action, summary = pathErr or "Parent path not found.", data = nil }
+            return fail(action, pathCode or "INSTANCE_NOT_FOUND", pathErr or "Parent path not found.")
         end
         local created = Instance.new(className)
         created.Name = tostring(op.name or className)
         local applied: { string } = {}
-        local failed: { string } = {}
+        local failed: { PropertyFailure } = {}
         if typeof(op.properties) == "table" then
             applied, failed = DataModelOps.applyProperties(created, op.properties)
         end
         if typeof(op.source) == "string" and created:IsA("LuaSourceContainer") then
             setScriptSource(created :: LuaSourceContainer, op.source)
         end
-        applyAttributesAndTags(created, op)
+        local attrErrs = applyAttributesAndTags(created, op)
+        for _, ae in ipairs(attrErrs) do table.insert(failed, ae) end
         local childCount = 0
         if typeof(op.children) == "table" then
             local cCount, cErrs = buildChildTree(created, op.children)
@@ -509,89 +665,102 @@ local function runOperationInner(op: { [string]: any }): OpResult
         end
         created.Parent = parentInst
         Selection:Set({ created })
-        local note = if #failed > 0 then (" | skipped: " .. table.concat(failed, ", ")) else ""
-        return {
-            ok = true,
-            action = action,
-            summary = "Created " .. created:GetFullName() .. (if childCount > 0 then (" +" .. tostring(childCount) .. " children") else "") .. note,
-            data = { fullName = created:GetFullName(), className = className, applied = applied, failed = failed, childCount = childCount },
-        }
+        local note = if #failed > 0 then (" | warnings: " .. formatPropertyFailures(failed)) else ""
+        return succeed(
+            action,
+            "Created " .. created:GetFullName() .. (if childCount > 0 then (" +" .. tostring(childCount) .. " children") else "") .. note,
+            { fullName = created:GetFullName(), className = className, applied = applied, failedCount = #failed, childCount = childCount },
+            failed
+        )
 
     elseif action == "clone_instance" then
-        local sourceInst, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or ""))
-        if not sourceInst or isTopLevelService(sourceInst) then
-            return { ok = false, action = action, summary = pathErr or "Cannot clone top-level service.", data = nil }
+        local sourceInst, pathCode, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or ""))
+        if not sourceInst then
+            return fail(action, pathCode or "INSTANCE_NOT_FOUND", pathErr or "Source instance not found.")
+        end
+        if isTopLevelService(sourceInst) then
+            return fail(action, "TOP_LEVEL_PROTECTED", "Cannot clone top-level Roblox service.")
         end
         local destParent = sourceInst.Parent
         if typeof(op.newParentPath) == "string" and op.newParentPath ~= "" then
-            local resolvedDest, destErr = DataModelOps.resolvePath(op.newParentPath)
+            local resolvedDest, destCode, destErr = DataModelOps.resolvePath(op.newParentPath)
             if not resolvedDest then
-                return { ok = false, action = action, summary = destErr or "Destination parent not found.", data = nil }
+                return fail(action, destCode or "INSTANCE_NOT_FOUND", destErr or "Destination parent not found.")
             end
             destParent = resolvedDest
         end
         local cloned = sourceInst:Clone()
         if not cloned then
-            return { ok = false, action = action, summary = "Instance is not archivable/cloneable.", data = nil }
+            return fail(action, "NOT_CLONEABLE", "Instance '" .. sourceInst:GetFullName() .. "' is not Archivable/cloneable.")
         end
         if typeof(op.name) == "string" and op.name ~= "" then
             cloned.Name = op.name
         end
+        local failedProps: { PropertyFailure } = {}
         if typeof(op.properties) == "table" then
-            DataModelOps.applyProperties(cloned, op.properties)
+            _, failedProps = DataModelOps.applyProperties(cloned, op.properties)
         end
         cloned.Parent = destParent
         Selection:Set({ cloned })
-        return { ok = true, action = action, summary = "Cloned to " .. cloned:GetFullName(), data = { fullName = cloned:GetFullName() } }
+        return succeed(action, "Cloned to " .. cloned:GetFullName(), { fullName = cloned:GetFullName() }, failedProps)
 
     elseif action == "reparent_instance" then
-        local targetInst, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or ""))
-        if not targetInst or isTopLevelService(targetInst) then
-            return { ok = false, action = action, summary = pathErr or "Cannot reparent top-level service.", data = nil }
+        local targetInst, pathCode, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or ""))
+        if not targetInst then
+            return fail(action, pathCode or "INSTANCE_NOT_FOUND", pathErr or "Target instance not found.")
         end
-        local newParent, destErr = DataModelOps.resolvePath(tostring(op.newParentPath or ""))
+        if isTopLevelService(targetInst) then
+            return fail(action, "TOP_LEVEL_PROTECTED", "Cannot reparent top-level Roblox service.")
+        end
+        local newParent, destCode, destErr = DataModelOps.resolvePath(tostring(op.newParentPath or ""))
         if not newParent then
-            return { ok = false, action = action, summary = destErr or "Destination parent not found.", data = nil }
+            return fail(action, destCode or "INSTANCE_NOT_FOUND", destErr or "Destination parent not found.")
         end
         if isDescendantOrSelf(newParent, targetInst) then
-            return { ok = false, action = action, summary = "Cannot move an instance inside itself or a descendant.", data = nil }
+            return fail(action, "CIRCULAR_REPARENT", "Cannot move an instance inside itself or its descendant.")
         end
         targetInst.Parent = newParent
         if typeof(op.newName) == "string" and op.newName ~= "" then
             targetInst.Name = op.newName
         end
         Selection:Set({ targetInst })
-        return { ok = true, action = action, summary = "Moved to " .. targetInst:GetFullName(), data = { fullName = targetInst:GetFullName() } }
+        return succeed(action, "Moved to " .. targetInst:GetFullName(), { fullName = targetInst:GetFullName() })
 
     elseif action == "rename_instance" then
-        local targetInst, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or ""))
-        if not targetInst or isTopLevelService(targetInst) then
-            return { ok = false, action = action, summary = pathErr or "Cannot rename top-level service.", data = nil }
+        local targetInst, pathCode, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or ""))
+        if not targetInst then
+            return fail(action, pathCode or "INSTANCE_NOT_FOUND", pathErr or "Target instance not found.")
+        end
+        if isTopLevelService(targetInst) then
+            return fail(action, "TOP_LEVEL_PROTECTED", "Cannot rename top-level Roblox service.")
         end
         local newName = tostring(op.newName or op.name or "")
         if newName == "" then
-            return { ok = false, action = action, summary = "newName is required.", data = nil }
+            return fail(action, "INVALID_PAYLOAD", "newName is required.")
         end
         local oldName = targetInst.Name
         targetInst.Name = newName
-        return { ok = true, action = action, summary = "Renamed " .. oldName .. " -> " .. targetInst:GetFullName(), data = { fullName = targetInst:GetFullName() } }
+        return succeed(action, "Renamed " .. oldName .. " -> " .. targetInst:GetFullName(), { fullName = targetInst:GetFullName() })
 
     elseif action == "delete_instance" then
         if op.confirmDestructive ~= true then
-            return { ok = false, action = action, summary = "Destructive delete_instance requires confirmDestructive = true.", data = nil }
+            return fail(action, "DESTRUCTIVE_NOT_CONFIRMED", "Destructive delete_instance requires confirmDestructive = true.")
         end
-        local targetInst, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or ""))
-        if not targetInst or isTopLevelService(targetInst) then
-            return { ok = false, action = action, summary = pathErr or "Refusing to delete a top-level Roblox service.", data = nil }
+        local targetInst, pathCode, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or ""))
+        if not targetInst then
+            return fail(action, pathCode or "INSTANCE_NOT_FOUND", pathErr or "Target instance not found.")
+        end
+        if isTopLevelService(targetInst) then
+            return fail(action, "TOP_LEVEL_PROTECTED", "Refusing to delete top-level Roblox service.")
         end
         local fullName = targetInst:GetFullName()
         targetInst:Destroy()
-        return { ok = true, action = action, summary = "Deleted " .. fullName, data = { deleted = fullName } }
+        return succeed(action, "Deleted " .. fullName, { deleted = fullName })
 
     elseif action == "inspect_instance" or action == "list_children" then
-        local targetInst, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or "Workspace"))
+        local targetInst, pathCode, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or "Workspace"))
         if not targetInst then
-            return { ok = false, action = action, summary = pathErr or "Target instance not found.", data = nil }
+            return fail(action, pathCode or "INSTANCE_NOT_FOUND", pathErr or "Target instance not found.")
         end
         local childrenInfo = {}
         for _, child in ipairs(targetInst:GetChildren()) do
@@ -606,47 +775,49 @@ local function runOperationInner(op: { [string]: any }): OpResult
             attrs[k] = DataModelOps.encodePropertyValue(v)
         end
         local tags = CollectionService:GetTags(targetInst)
-        return {
-            ok = true,
-            action = action,
-            summary = targetInst:GetFullName() .. " (" .. targetInst.ClassName .. ", " .. tostring(#childrenInfo) .. " children, " .. tostring(#tags) .. " tags)",
-            data = {
+        return succeed(
+            action,
+            targetInst:GetFullName() .. " (" .. targetInst.ClassName .. ", " .. tostring(#childrenInfo) .. " children, " .. tostring(#tags) .. " tags)",
+            {
                 fullName = targetInst:GetFullName(),
                 name = targetInst.Name,
                 className = targetInst.ClassName,
                 children = childrenInfo,
                 attributes = attrs,
                 tags = tags,
-            },
-        }
+            }
+        )
 
     -- 3. PROPERTY, ATTRIBUTE & TAG MANIPULATION -----------------------------
     elseif action == "set_properties" then
-        local targetInst, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or ""))
+        local targetInst, pathCode, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or ""))
         if not targetInst then
-            return { ok = false, action = action, summary = pathErr or "Target instance not found.", data = nil }
+            return fail(action, pathCode or "INSTANCE_NOT_FOUND", pathErr or "Target instance not found.")
         end
         if typeof(op.properties) ~= "table" then
-            return { ok = false, action = action, summary = "properties table is required.", data = nil }
+            return fail(action, "INVALID_PAYLOAD", "properties JSON object is required.")
         end
         local applied, failed = DataModelOps.applyProperties(targetInst, op.properties)
         Selection:Set({ targetInst })
-        local okStatus = #applied > 0 or #failed == 0
         local detail = "Set " .. tostring(#applied) .. " prop(s) on " .. targetInst:GetFullName()
         if #failed > 0 then
-            detail ..= " | failed: " .. table.concat(failed, ", ")
+            detail ..= " | errors: " .. formatPropertyFailures(failed)
         end
-        return { ok = okStatus, action = action, summary = detail, data = { applied = applied, failed = failed } }
+        if #applied == 0 and #failed > 0 then
+            return fail(action, "PROPERTY_WRITE_FAILED", detail, failed, { applied = applied, failedCount = #failed })
+        end
+        return succeed(action, detail, { applied = applied, failedCount = #failed }, failed)
 
     elseif action == "get_properties" then
-        local targetInst, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or ""))
+        local targetInst, pathCode, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or ""))
         if not targetInst then
-            return { ok = false, action = action, summary = pathErr or "Target instance not found.", data = nil }
+            return fail(action, pathCode or "INSTANCE_NOT_FOUND", pathErr or "Target instance not found.")
         end
         local propList: { string } = if typeof(op.propertyNames) == "table"
             then op.propertyNames :: { string }
             else { "Name", "ClassName", "Archivable", "Position", "Size", "Color", "Material", "Anchored", "Transparency", "CanCollide", "Visible", "Enabled", "Text", "Brightness", "Range" }
         local out: { [string]: any } = {}
+        local missing: { PropertyFailure } = {}
         for _, pName in ipairs(propList) do
             local key = tostring(pName)
             local ok, val = pcall(function()
@@ -654,109 +825,122 @@ local function runOperationInner(op: { [string]: any }): OpResult
             end)
             if ok then
                 out[key] = DataModelOps.encodePropertyValue(val)
+            elseif typeof(op.propertyNames) == "table" then
+                table.insert(missing, {
+                    property = key,
+                    reason = "Property unavailable on " .. targetInst.ClassName,
+                    expectedType = nil,
+                    receivedType = "nil",
+                })
             end
         end
-        return {
-            ok = true,
-            action = action,
-            summary = "Read properties from " .. targetInst:GetFullName(),
-            data = { fullName = targetInst:GetFullName(), properties = out },
-        }
+        return succeed(
+            action,
+            "Read " .. tostring(next(out) ~= nil and "properties" or "0 properties") .. " from " .. targetInst:GetFullName(),
+            { fullName = targetInst:GetFullName(), properties = out },
+            missing
+        )
 
     elseif action == "set_attribute" then
-        local targetInst, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or ""))
+        local targetInst, pathCode, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or ""))
         if not targetInst then
-            return { ok = false, action = action, summary = pathErr or "Target instance not found.", data = nil }
+            return fail(action, pathCode or "INSTANCE_NOT_FOUND", pathErr or "Target instance not found.")
         end
         local key = tostring(op.key or "")
         if key == "" then
-            return { ok = false, action = action, summary = "Attribute key is required.", data = nil }
+            return fail(action, "INVALID_PAYLOAD", "Attribute key is required.")
         end
         local decoded = DataModelOps.decodePropertyValue(key, op.value)
         local setOk, setErr = pcall(function()
             targetInst:SetAttribute(key, decoded)
         end)
         if not setOk then
-            return { ok = false, action = action, summary = "Failed setting attribute '" .. key .. "': " .. tostring(setErr), data = nil }
+            return fail(action, "ATTRIBUTE_WRITE_FAILED", "Failed setting attribute '" .. key .. "': " .. tostring(setErr))
         end
-        return { ok = true, action = action, summary = "Set attribute '" .. key .. "' on " .. targetInst:GetFullName(), data = { key = key, value = op.value } }
+        return succeed(action, "Set attribute '" .. key .. "' on " .. targetInst:GetFullName(), { key = key, value = op.value })
 
     elseif action == "get_attributes" then
-        local targetInst, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or ""))
+        local targetInst, pathCode, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or ""))
         if not targetInst then
-            return { ok = false, action = action, summary = pathErr or "Target instance not found.", data = nil }
+            return fail(action, pathCode or "INSTANCE_NOT_FOUND", pathErr or "Target instance not found.")
         end
         local attrs = {}
         for k, v in pairs(targetInst:GetAttributes()) do
             attrs[k] = DataModelOps.encodePropertyValue(v)
         end
-        return { ok = true, action = action, summary = "Read attributes from " .. targetInst:GetFullName(), data = attrs }
+        return succeed(action, "Read attributes from " .. targetInst:GetFullName(), attrs)
 
     elseif action == "delete_attribute" then
-        local targetInst, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or ""))
+        local targetInst, pathCode, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or ""))
         if not targetInst then
-            return { ok = false, action = action, summary = pathErr or "Target instance not found.", data = nil }
+            return fail(action, pathCode or "INSTANCE_NOT_FOUND", pathErr or "Target instance not found.")
         end
         local key = tostring(op.key or "")
         if key == "" then
-            return { ok = false, action = action, summary = "Attribute key is required.", data = nil }
+            return fail(action, "INVALID_PAYLOAD", "Attribute key is required.")
         end
         targetInst:SetAttribute(key, nil)
-        return { ok = true, action = action, summary = "Removed attribute '" .. key .. "' from " .. targetInst:GetFullName(), data = { key = key } }
+        return succeed(action, "Removed attribute '" .. key .. "' from " .. targetInst:GetFullName(), { key = key })
 
     elseif action == "add_tag" then
-        local targetInst, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or ""))
+        local targetInst, pathCode, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or ""))
         if not targetInst then
-            return { ok = false, action = action, summary = pathErr or "Target instance not found.", data = nil }
+            return fail(action, pathCode or "INSTANCE_NOT_FOUND", pathErr or "Target instance not found.")
         end
         local tag = tostring(op.tag or "")
         if tag == "" then
-            return { ok = false, action = action, summary = "Tag name is required.", data = nil }
+            return fail(action, "INVALID_PAYLOAD", "Tag name is required.")
         end
         CollectionService:AddTag(targetInst, tag)
-        return { ok = true, action = action, summary = "Added tag '" .. tag .. "' to " .. targetInst:GetFullName(), data = { tag = tag } }
+        return succeed(action, "Added tag '" .. tag .. "' to " .. targetInst:GetFullName(), { tag = tag })
 
     elseif action == "remove_tag" then
-        local targetInst, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or ""))
+        local targetInst, pathCode, pathErr = DataModelOps.resolvePath(tostring(op.targetPath or ""))
         if not targetInst then
-            return { ok = false, action = action, summary = pathErr or "Target instance not found.", data = nil }
+            return fail(action, pathCode or "INSTANCE_NOT_FOUND", pathErr or "Target instance not found.")
         end
         local tag = tostring(op.tag or "")
         if tag == "" then
-            return { ok = false, action = action, summary = "Tag name is required.", data = nil }
+            return fail(action, "INVALID_PAYLOAD", "Tag name is required.")
         end
         CollectionService:RemoveTag(targetInst, tag)
-        return { ok = true, action = action, summary = "Removed tag '" .. tag .. "' from " .. targetInst:GetFullName(), data = { tag = tag } }
+        return succeed(action, "Removed tag '" .. tag .. "' from " .. targetInst:GetFullName(), { tag = tag })
 
     elseif action == "batch_operations" then
         local ops = op.operations
         if typeof(ops) ~= "table" or #ops == 0 then
-            return { ok = false, action = action, summary = "operations array is required for batch_operations.", data = nil }
+            return fail(action, "INVALID_PAYLOAD", "operations array is required for batch_operations.")
         end
         if #ops > Config.MAX_BATCH_OPS then
-            return { ok = false, action = action, summary = "Batch exceeds max size (" .. tostring(Config.MAX_BATCH_OPS) .. ").", data = nil }
+            return fail(action, "BATCH_TOO_LARGE", "Batch exceeds max size (" .. tostring(Config.MAX_BATCH_OPS) .. ").")
         end
         local results = {}
         local okCount = 0
-        for _, subOp in ipairs(ops) do
+        local errorsSummary: { string } = {}
+        for idx, subOp in ipairs(ops) do
             if typeof(subOp) == "table" and tostring(subOp.action or "") ~= "batch_operations" then
                 local r = runOperationInner(subOp)
                 table.insert(results, r)
-                if r.ok then okCount += 1 end
+                if r.ok then
+                    okCount += 1
+                else
+                    table.insert(errorsSummary, "#" .. tostring(idx) .. " [" .. tostring(r.errorCode or "ERR") .. "] " .. r.summary)
+                end
             end
         end
-        return {
-            ok = okCount == #results,
-            action = action,
-            summary = "Batch executed: " .. tostring(okCount) .. "/" .. tostring(#results) .. " succeeded",
-            data = results,
-        }
+        local summary = "Batch: " .. tostring(okCount) .. "/" .. tostring(#results) .. " succeeded"
+        if #errorsSummary > 0 then
+            summary ..= " | " .. table.concat(errorsSummary, "; ")
+            return fail(action, "BATCH_PARTIAL_FAILURE", summary, nil, results)
+        end
+        return succeed(action, summary, results)
     end
 
-    return { ok = false, action = action, summary = "Unhandled action: " .. action, data = nil }
+    return fail(action, "UNHANDLED_ACTION", "Unhandled action: " .. action)
 end
 
 function DataModelOps.execute(op: { [string]: any }): OpResult
+    local startClock = os.clock()
     local action = tostring(op.action or "operation")
     local isReadOnly = (
         action == "read_script_source"
@@ -778,9 +962,13 @@ function DataModelOps.execute(op: { [string]: any }): OpResult
         )
     end
 
+    local elapsed = math.floor((os.clock() - startClock) * 1000)
     if not callOk then
-        return { ok = false, action = action, summary = tostring(outcome), data = nil }
+        local errRes = fail(action, "RUNTIME_EXCEPTION", tostring(outcome))
+        errRes.durationMs = elapsed
+        return errRes
     end
+    outcome.durationMs = elapsed
     return outcome
 end
 

@@ -1,27 +1,34 @@
 --!strict
 --[[
-    NOVA CONNECT v2.0.0 — Configuration & Security Allowlists
+    NOVA CONNECT v2.5.0 — Configuration, Purple Studio Theme & Security Allowlists
     Authoritative definitions shared by AuthClient, DataModelOps, and the DockWidget UI.
+    Powered by Nova Inc.
 ]]
 
 local Config = {}
 
-Config.PLUGIN_VERSION = "2.0.0"
+Config.PLUGIN_VERSION = "2.5.0"
+Config.BRAND_SUBTITLE = "Powered by Nova Inc."
 Config.DEFAULT_BACKEND_URL = "https://ais-pre-tbh2yesfkcl5ekkttlgedw-11081048730.australia-southeast1.run.app"
 Config.CLIENT_HEADER = "roblox-studio-plugin"
 
 Config.POLL_INTERVAL_SEC = 2.0
+Config.SCRIPT_SYNC_INTERVAL_SEC = 10.0
 Config.MAX_RETRIES = 3
 Config.RETRY_BASE_SEC = 0.45
-Config.MAX_CHAT_HISTORY = 40
-Config.MAX_LOG_HISTORY = 60
+Config.MAX_CHAT_HISTORY = 50
+Config.MAX_LOG_HISTORY = 80
 Config.MAX_BATCH_OPS = 25
+Config.MAX_SYNC_SCRIPTS = 60
 Config.MAX_SCRIPT_SOURCE_BYTES = 200000
 
 Config.SETTING_KEYS = {
     BACKEND_URL = "NovaBackendUrl",
     SESSION_TOKEN = "NovaSessionToken",
+    PAIRING_ID = "NovaPairingId",
     AUTO_RECONNECT = "NovaAutoReconnect",
+    AUTO_SCRIPT_SYNC = "NovaAutoScriptSync",
+    AUTO_EXEC_TASKS = "NovaAutoExecTasks",
     CHAT_HISTORY = "NovaChatHistoryJson",
 }
 
@@ -40,6 +47,16 @@ Config.ALLOWED_SERVICES = {
     SoundService = true,
     Teams = true,
     TestService = true,
+}
+
+Config.SCRIPT_SYNC_SERVICES = {
+    "ServerScriptService",
+    "ReplicatedStorage",
+    "ReplicatedFirst",
+    "StarterPlayer",
+    "StarterGui",
+    "StarterPack",
+    "ServerStorage",
 }
 
 Config.ALLOWED_SCRIPT_CLASSES = {
@@ -154,25 +171,28 @@ Config.SUPPORTED_ACTIONS = {
     batch_operations = true,
 }
 
--- Matte Carbon-Black, Electric Indigo-Violet, Ice Cyan & Signal Mint (NOVA Orbital Deck)
+-- NOVA Signature Purple & Matte Obsidian Palette (ChatGPT/Claude clean hierarchy)
 Config.THEME = {
-    BgDeep = Color3.fromRGB(6, 7, 11),
-    BgBase = Color3.fromRGB(11, 13, 20),
-    Surface = Color3.fromRGB(17, 20, 31),
-    SurfaceAlt = Color3.fromRGB(23, 27, 42),
-    SurfaceHover = Color3.fromRGB(32, 38, 59),
-    Stroke = Color3.fromRGB(48, 56, 86),
-    StrokeSubtle = Color3.fromRGB(32, 38, 59),
-    IndigoPrimary = Color3.fromRGB(124, 92, 255),
-    IndigoBright = Color3.fromRGB(169, 148, 255),
-    IndigoDeep = Color3.fromRGB(33, 25, 71),
-    Cyan = Color3.fromRGB(56, 232, 255),
-    Mint = Color3.fromRGB(42, 245, 152),
-    Amber = Color3.fromRGB(255, 176, 32),
-    Coral = Color3.fromRGB(255, 77, 109),
-    TextPrimary = Color3.fromRGB(238, 241, 251),
-    TextSecondary = Color3.fromRGB(154, 163, 194),
-    TextMuted = Color3.fromRGB(102, 111, 144),
+    BgDeep = Color3.fromRGB(10, 9, 15),
+    BgBase = Color3.fromRGB(16, 14, 24),
+    Surface = Color3.fromRGB(22, 19, 34),
+    SurfaceAlt = Color3.fromRGB(30, 26, 46),
+    SurfaceHover = Color3.fromRGB(41, 35, 64),
+    Stroke = Color3.fromRGB(64, 52, 98),
+    StrokeSubtle = Color3.fromRGB(42, 35, 66),
+    PurplePrimary = Color3.fromRGB(147, 51, 234),   -- #9333EA logo purple
+    PurpleBright = Color3.fromRGB(192, 132, 252),   -- #C084FC highlight
+    PurpleDeep = Color3.fromRGB(44, 21, 74),        -- soft violet tint
+    IndigoPrimary = Color3.fromRGB(147, 51, 234),   -- alias kept for readability
+    IndigoBright = Color3.fromRGB(192, 132, 252),
+    IndigoDeep = Color3.fromRGB(44, 21, 74),
+    Cyan = Color3.fromRGB(168, 85, 247),            -- soft lavender-violet accent
+    Mint = Color3.fromRGB(52, 211, 153),
+    Amber = Color3.fromRGB(251, 191, 36),
+    Coral = Color3.fromRGB(248, 113, 113),
+    TextPrimary = Color3.fromRGB(245, 243, 255),
+    TextSecondary = Color3.fromRGB(178, 170, 206),
+    TextMuted = Color3.fromRGB(124, 114, 156),
 }
 
 return Config

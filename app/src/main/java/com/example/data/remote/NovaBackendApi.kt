@@ -158,6 +158,15 @@ object NovaSecurityGuard {
 class NovaBackendRepository {
     private val requestTimestamps = ArrayDeque<Long>()
 
+    @Volatile
+    private var customSessionToken: String = ""
+
+    fun setCustomSessionToken(token: String) {
+        customSessionToken = token.trim()
+    }
+
+    fun hasCustomSessionToken(): Boolean = customSessionToken.isNotBlank()
+
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -177,6 +186,11 @@ class NovaBackendRepository {
         }
         .build()
 
+    private val serverAiClient: OkHttpClient = client.newBuilder()
+        .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(45, TimeUnit.SECONDS)
+        .build()
+
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
     private fun enforceRateLimit() {
@@ -192,9 +206,14 @@ class NovaBackendRepository {
         }
     }
 
-    private suspend fun fetchAuthBearerToken(): String? = runCatching {
-        Firebase.auth.currentUser?.getIdToken(false)?.await()?.token
-    }.getOrNull()
+    private suspend fun fetchAuthBearerToken(preferCustomToken: Boolean = false): String? {
+        val localToken = customSessionToken.trim().takeIf { it.isNotEmpty() }
+        if (preferCustomToken && localToken != null) return localToken
+        val firebaseToken = runCatching {
+            Firebase.auth.currentUser?.getIdToken(false)?.await()?.token
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+        return firebaseToken ?: localToken
+    }
 
     private fun Request.Builder.withNovaSecurityHeaders(bearerToken: String?): Request.Builder {
         header("Accept", "application/json")
@@ -490,18 +509,176 @@ class NovaBackendRepository {
         }
     )
 
-    private suspend fun postJson(url: String, payload: JSONObject): Result<NovaDispatchResult> =
+    suspend fun generateWithNovaServer(
+        baseUrl: String,
+        projectId: String,
+        prompt: String,
+        mode: String,
+        contextSummary: String = "",
+        fetchWebsite: Boolean = true,
+    ): Result<NovaDispatchResult> = postJson(
+        url = "${NovaSecurityGuard.validateBackendUrl(baseUrl)}/api/engine/model/generate",
+        payload = JSONObject().apply {
+            put("projectId", projectId.take(128))
+            put("prompt", prompt.take(8000))
+            put("mode", mode.take(32))
+            if (contextSummary.isNotBlank()) {
+                put("contextSummary", contextSummary.take(4000))
+            }
+            put("fetchWebsite", fetchWebsite)
+        },
+        preferCustomToken = true,
+        httpClient = serverAiClient,
+    )
+
+    suspend fun analyzeImageWithNovaServer(
+        baseUrl: String,
+        projectId: String,
+        base64Data: String,
+        mimeType: String,
+        filename: String,
+        prompt: String,
+    ): Result<NovaDispatchResult> = postJson(
+        url = "${NovaSecurityGuard.validateBackendUrl(baseUrl)}/api/engine/analyze/image",
+        payload = JSONObject().apply {
+            put("projectId", projectId.take(128))
+            put("base64Data", base64Data)
+            put("mimeType", mimeType.take(64))
+            put("filename", filename.take(128))
+            put("prompt", prompt.take(2000))
+        },
+        preferCustomToken = true,
+        httpClient = serverAiClient,
+    )
+
+    suspend fun analyzeAudioWithNovaServer(
+        baseUrl: String,
+        projectId: String,
+        base64Data: String,
+        mimeType: String,
+        filename: String,
+        prompt: String,
+    ): Result<NovaDispatchResult> = postJson(
+        url = "${NovaSecurityGuard.validateBackendUrl(baseUrl)}/api/engine/analyze/audio",
+        payload = JSONObject().apply {
+            put("projectId", projectId.take(128))
+            put("base64Data", base64Data)
+            put("mimeType", mimeType.take(64))
+            put("filename", filename.take(128))
+            put("prompt", prompt.take(2000))
+        },
+        preferCustomToken = true,
+        httpClient = serverAiClient,
+    )
+
+    suspend fun analyzeWebsiteWithNovaServer(
+        baseUrl: String,
+        projectId: String,
+        url: String,
+        prompt: String,
+    ): Result<NovaDispatchResult> = postJson(
+        url = "${NovaSecurityGuard.validateBackendUrl(baseUrl)}/api/engine/analyze/website",
+        payload = JSONObject().apply {
+            put("projectId", projectId.take(128))
+            put("url", url.take(1024))
+            put("prompt", prompt.take(2000))
+        },
+        preferCustomToken = true,
+        httpClient = serverAiClient,
+    )
+
+    suspend fun generateSongWithNovaServer(
+        baseUrl: String,
+        prompt: String,
+        genreHint: String,
+    ): Result<NovaDispatchResult> = postJson(
+        url = "${NovaSecurityGuard.validateBackendUrl(baseUrl)}/api/engine/song",
+        payload = JSONObject().apply {
+            put("prompt", prompt.take(240))
+            put("genre", genreHint.take(64))
+        },
+        preferCustomToken = true,
+        httpClient = serverAiClient,
+    )
+
+    suspend fun generatePlanWithNovaServer(
+        baseUrl: String,
+        projectId: String,
+        goal: String,
+        mode: String,
+        contextSummary: String,
+    ): Result<NovaDispatchResult> = postJson(
+        url = "${NovaSecurityGuard.validateBackendUrl(baseUrl)}/api/engine/plan",
+        payload = JSONObject().apply {
+            put("projectId", projectId.take(128))
+            put("goal", goal.take(4000))
+            put("mode", mode.take(32))
+            put("projectContext", contextSummary.take(4000))
+        },
+        preferCustomToken = true,
+        httpClient = serverAiClient,
+    )
+
+    suspend fun scaffoldBuildWithNovaServer(
+        baseUrl: String,
+        projectId: String,
+        prompt: String,
+        target: String = "auto",
+    ): Result<NovaDispatchResult> = postJson(
+        url = "${NovaSecurityGuard.validateBackendUrl(baseUrl)}/api/engine/build/scaffold",
+        payload = JSONObject().apply {
+            put("projectId", projectId.take(128))
+            put("prompt", prompt.take(2000))
+            put("target", target.take(48))
+        },
+        preferCustomToken = true,
+        httpClient = serverAiClient,
+    )
+
+    suspend fun lintCodeWithNovaServer(
+        baseUrl: String,
+        code: String,
+        language: String = "",
+    ): Result<NovaDispatchResult> = postJson(
+        url = "${NovaSecurityGuard.validateBackendUrl(baseUrl)}/api/engine/build/lint",
+        payload = JSONObject().apply {
+            put("code", code.take(64_000))
+            if (language.isNotBlank()) put("language", language.take(24))
+        },
+        preferCustomToken = true,
+        httpClient = serverAiClient,
+    )
+
+    suspend fun seedBuilderCurriculumWithNovaServer(
+        baseUrl: String,
+        forcePromote: Boolean = false,
+    ): Result<NovaDispatchResult> = postJson(
+        url = "${NovaSecurityGuard.validateBackendUrl(baseUrl)}/api/engine/autotrain/seed-builder",
+        payload = JSONObject().apply {
+            put("triggerTrain", true)
+            put("forcePromote", forcePromote)
+        },
+        preferCustomToken = true,
+        httpClient = serverAiClient,
+    )
+
+    private suspend fun postJson(
+        url: String,
+        payload: JSONObject,
+        preferCustomToken: Boolean = false,
+        httpClient: OkHttpClient = client,
+    ): Result<NovaDispatchResult> =
         withContext(Dispatchers.IO) {
             try {
                 enforceRateLimit()
-                val token = fetchAuthBearerToken()
+                val token = fetchAuthBearerToken(preferCustomToken = preferCustomToken)
                 val requestBody = payload.toString().toRequestBody(jsonMediaType)
                 val request = Request.Builder()
                     .url(url)
                     .post(requestBody)
                     .withNovaSecurityHeaders(token)
                     .build()
-                client.newCall(request).execute().use { response ->
+                httpClient.newCall(request).execute().use { response ->
                     val body = response.body?.string().orEmpty()
                     val json = runCatching { JSONObject(body) }.getOrNull()
                     val trimmedBody = body.trim()
@@ -791,12 +968,13 @@ class NovaBackendRepository {
         return resolvedUniverseId to resolvedUniverseName
     }
 
-    private companion object {
-        const val TAG = "NovaBackendRepo"
-        const val RATE_WINDOW_MS = 10_000L
-        const val MAX_REQUESTS_PER_WINDOW = 12
-        val ROBLOX_USERNAME_REGEX = Regex("^[A-Za-z0-9_]{3,20}$")
-        val ALLOWED_STUDIO_ACTIONS = setOf(
+    companion object {
+        private const val TAG = "NovaBackendRepo"
+        private const val RATE_WINDOW_MS = 10_000L
+        private const val MAX_REQUESTS_PER_WINDOW = 12
+        const val MAX_SERVER_AUDIO_BYTES = 4 * 1024 * 1024L
+        private val ROBLOX_USERNAME_REGEX = Regex("^[A-Za-z0-9_]{3,20}$")
+        private val ALLOWED_STUDIO_ACTIONS = setOf(
             "create_or_update_script",
             "read_script_source",
             "patch_script",
@@ -816,5 +994,12 @@ class NovaBackendRepository {
             "remove_tag",
             "batch_operations",
         )
+
+        fun parseServerErrorMessage(result: NovaDispatchResult): String = when (result.httpCode) {
+            401, 403 -> "NOVA Server requires authentication (HTTP ${result.httpCode}). Add your NOVA_SESSION_TOKEN in Settings, or sign in with Google to use Firebase AI."
+            404 -> "NOVA Server AI endpoint not found (HTTP 404). Make sure your Server URL in Settings points to nova-engine."
+            503 -> "NOVA Server Engine is temporarily unavailable (HTTP 503). Check your server status or try again."
+            else -> result.summary.ifBlank { "NOVA Server request failed (HTTP ${result.httpCode})." }
+        }
     }
 }

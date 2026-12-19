@@ -1,9 +1,12 @@
 --!strict
 --[[
-    NOVA CONNECT v2.0.0 — Secure Authentication & Backend HTTP Client
-    Enforces HTTPS-only endpoints, blocks private/loopback/metadata hosts and URL credentials,
-    verifies Bearer tokens via /api/roblox/plugin/status before enabling polling, and fails fast
-    on 401/403/503 authentication errors without leaking token values to logs.
+    NOVA CONNECT v2.5.0 — Secure Pairing, Authentication & Backend HTTP Client
+    Supports:
+      • One-time 6-character secure pairing code exchange (POST /api/roblox/plugin/pair)
+      • Manual HTTPS endpoint + Bearer token auth (masked display, never logged)
+      • Private/loopback/link-local host & embedded credential blocking
+      • Exponential backoff retries on transient errors; fail-fast on 401/403/429/503
+      • Script sync push, AI feedback (Auto-Train), model status & full-cycle triggers
 ]]
 
 local HttpService = game:GetService("HttpService")
@@ -13,8 +16,10 @@ export type HttpResult = {
     ok: boolean,
     statusCode: number,
     data: any,
+    errorCode: string?,
     errorMessage: string?,
     latencyMs: number,
+    retryable: boolean,
 }
 
 export type HandshakeResult = {
@@ -24,6 +29,13 @@ export type HandshakeResult = {
     engineVersion: string?,
     placeName: string?,
     pendingCount: number,
+    message: string,
+}
+
+export type PairResult = {
+    ok: boolean,
+    pairingId: string?,
+    maskedToken: string?,
     message: string,
 }
 
@@ -87,7 +99,7 @@ end
 function AuthClient.maskToken(token: string): string
     local clean = trim(token)
     if clean == "" then
-        return "(none configured)"
+        return "(not paired)"
     end
     if #clean <= 8 then
         return string.rep("*", #clean)
@@ -125,6 +137,14 @@ function AuthClient:setBaseUrl(rawUrl: string): (boolean, string)
     return true, result
 end
 
+function AuthClient:getPairingId(): string
+    local raw = self._plugin:GetSetting(Config.SETTING_KEYS.PAIRING_ID)
+    if typeof(raw) == "string" then
+        return trim(raw)
+    end
+    return ""
+end
+
 function AuthClient:getToken(): string
     local raw = self._plugin:GetSetting(Config.SETTING_KEYS.SESSION_TOKEN)
     if typeof(raw) == "string" then
@@ -133,10 +153,14 @@ function AuthClient:getToken(): string
     return ""
 end
 
-function AuthClient:setToken(rawToken: string): (boolean, string)
+function AuthClient:isPaired(): boolean
+    return self:getToken() ~= ""
+end
+
+function AuthClient:setToken(rawToken: string, pairingId: string?): (boolean, string)
     local clean = trim(rawToken)
     if clean == "" then
-        return false, "Session token cannot be empty. Use Clear Token to remove it."
+        return false, "Session token cannot be empty. Use Clear to remove it."
     end
     if #clean < 12 then
         return false, "Session token appears too short (minimum 12 characters)."
@@ -146,6 +170,9 @@ function AuthClient:setToken(rawToken: string): (boolean, string)
     end
     pcall(function()
         self._plugin:SetSetting(Config.SETTING_KEYS.SESSION_TOKEN, clean)
+        if pairingId and pairingId ~= "" then
+            self._plugin:SetSetting(Config.SETTING_KEYS.PAIRING_ID, pairingId)
+        end
     end)
     return true, AuthClient.maskToken(clean)
 end
@@ -153,6 +180,7 @@ end
 function AuthClient:clearToken()
     pcall(function()
         self._plugin:SetSetting(Config.SETTING_KEYS.SESSION_TOKEN, "")
+        self._plugin:SetSetting(Config.SETTING_KEYS.PAIRING_ID, "")
     end)
 end
 
@@ -173,8 +201,10 @@ function AuthClient:requestJson(method: string, path: string, bodyTable: any?, i
             ok = false,
             statusCode = 0,
             data = nil,
+            errorCode = "INVALID_URL",
             errorMessage = safeBase,
             latencyMs = 0,
+            retryable = false,
         }
     end
 
@@ -202,8 +232,10 @@ function AuthClient:requestJson(method: string, path: string, bodyTable: any?, i
                 ok = false,
                 statusCode = 0,
                 data = nil,
+                errorCode = "JSON_ENCODE_FAILED",
                 errorMessage = "Failed to encode JSON request body.",
                 latencyMs = 0,
+                retryable = false,
             }
         end
         payload = encoded
@@ -211,6 +243,7 @@ function AuthClient:requestJson(method: string, path: string, bodyTable: any?, i
 
     local lastStatus = 0
     local lastError = "Network request failed."
+    local lastCode = "NETWORK_ERROR"
 
     for attempt = 1, Config.MAX_RETRIES do
         local startClock = os.clock()
@@ -235,8 +268,10 @@ function AuthClient:requestJson(method: string, path: string, bodyTable: any?, i
                         ok = true,
                         statusCode = response.StatusCode,
                         data = nil,
+                        errorCode = nil,
                         errorMessage = nil,
                         latencyMs = elapsed,
+                        retryable = false,
                     }
                 end
                 local decOk, decoded = pcall(function()
@@ -246,8 +281,10 @@ function AuthClient:requestJson(method: string, path: string, bodyTable: any?, i
                     ok = true,
                     statusCode = response.StatusCode,
                     data = if decOk then decoded else trimmedBody,
+                    errorCode = nil,
                     errorMessage = nil,
                     latencyMs = elapsed,
+                    retryable = false,
                 }
             end
 
@@ -256,37 +293,45 @@ function AuthClient:requestJson(method: string, path: string, bodyTable: any?, i
                     ok = false,
                     statusCode = 403,
                     data = nil,
-                    errorMessage = "Received HTML challenge instead of JSON. Check endpoint URL and authentication.",
+                    errorCode = "HTML_CHALLENGE",
+                    errorMessage = "Received HTML challenge instead of JSON. Verify endpoint URL and auth.",
                     latencyMs = elapsed,
+                    retryable = false,
                 }
             end
 
-            -- Fail fast on authentication / authorization / client errors (do not spam retries)
             if response.StatusCode == 401 then
                 return {
                     ok = false,
                     statusCode = 401,
                     data = nil,
-                    errorMessage = "Unauthorized (401). Set a valid NOVA_SESSION_TOKEN in CFG.",
+                    errorCode = "UNAUTHORIZED",
+                    errorMessage = "Unauthorized (401). Pair with a valid code or paste NOVA_SESSION_TOKEN in Pair.",
                     latencyMs = elapsed,
+                    retryable = false,
                 }
             elseif response.StatusCode == 403 then
                 return {
                     ok = false,
                     statusCode = 403,
                     data = nil,
+                    errorCode = "FORBIDDEN",
                     errorMessage = "Access denied (403). Verify plugin permissions and token.",
                     latencyMs = elapsed,
+                    retryable = false,
                 }
             elseif response.StatusCode == 503 then
                 return {
                     ok = false,
                     statusCode = 503,
                     data = nil,
-                    errorMessage = "Backend auth not configured (503). Set NOVA_SESSION_TOKEN on the server.",
+                    errorCode = "AUTH_UNCONFIGURED",
+                    errorMessage = "Backend auth not configured (503). Set NOVA_SESSION_TOKEN on server.",
                     latencyMs = elapsed,
+                    retryable = false,
                 }
             elseif response.StatusCode == 429 then
+                lastCode = "RATE_LIMITED"
                 lastError = "Rate limited (429). Backing off..."
             elseif response.StatusCode >= 400 and response.StatusCode < 500 then
                 local msg = "Client error (HTTP " .. tostring(response.StatusCode) .. ")."
@@ -300,14 +345,18 @@ function AuthClient:requestJson(method: string, path: string, bodyTable: any?, i
                     ok = false,
                     statusCode = response.StatusCode,
                     data = nil,
+                    errorCode = "HTTP_" .. tostring(response.StatusCode),
                     errorMessage = msg,
                     latencyMs = elapsed,
+                    retryable = false,
                 }
             else
+                lastCode = "SERVER_ERROR"
                 lastError = "Server error (HTTP " .. tostring(response.StatusCode) .. ")."
             end
         else
-            lastError = "HttpService unreachable. Enable 'Allow HTTP Requests' in Game Settings → Security."
+            lastCode = "HTTP_UNREACHABLE"
+            lastError = "HttpService unreachable. Enable Game Settings -> Security -> Allow HTTP Requests."
         end
 
         if attempt < Config.MAX_RETRIES then
@@ -319,13 +368,69 @@ function AuthClient:requestJson(method: string, path: string, bodyTable: any?, i
         ok = false,
         statusCode = lastStatus,
         data = nil,
+        errorCode = lastCode,
         errorMessage = lastError,
         latencyMs = 0,
+        retryable = true,
+    }
+end
+
+--[[
+    Exchanges a short-lived, single-use 6-character pairing code from the NOVA app/web UI
+    for a verified session token over HTTPS. Never logs the code or returned token.
+]]
+function AuthClient:pairWithCode(rawCode: string, placeName: string): PairResult
+    local cleanCode = string.upper(string.gsub(trim(rawCode), "[^A-Za-z0-9]", ""))
+    if #cleanCode < 6 then
+        return {
+            ok = false,
+            pairingId = nil,
+            maskedToken = nil,
+            message = "Enter a valid 6-character pairing code.",
+        }
+    end
+    local res = self:requestJson("POST", "/api/roblox/plugin/pair", {
+        code = cleanCode,
+        sessionId = self._sessionId,
+        placeName = placeName,
+        pluginVersion = Config.PLUGIN_VERSION,
+    }, false)
+    if not res.ok or typeof(res.data) ~= "table" then
+        return {
+            ok = false,
+            pairingId = nil,
+            maskedToken = nil,
+            message = res.errorMessage or "Pairing rejected or expired.",
+        }
+    end
+    local issuedToken = tostring(res.data.sessionToken or "")
+    local pairingId = tostring(res.data.pairingId or "")
+    if issuedToken == "" then
+        return {
+            ok = false,
+            pairingId = nil,
+            maskedToken = nil,
+            message = "Pairing response missing session token.",
+        }
+    end
+    local savedOk, maskedOrErr = self:setToken(issuedToken, pairingId)
+    if not savedOk then
+        return {
+            ok = false,
+            pairingId = nil,
+            maskedToken = nil,
+            message = maskedOrErr,
+        }
+    end
+    return {
+        ok = true,
+        pairingId = pairingId,
+        maskedToken = maskedOrErr,
+        message = "Securely paired Studio session (" .. maskedOrErr .. ").",
     }
 end
 
 function AuthClient:verifyAndConnect(placeName: string): HandshakeResult
-    -- Step 1: Reachability & manifest check (public)
     local manifestRes = self:requestJson("GET", "/api/plugin/manifest", nil, false)
     local engineVersion: string? = nil
     if manifestRes.ok and typeof(manifestRes.data) == "table" then
@@ -342,7 +447,6 @@ function AuthClient:verifyAndConnect(placeName: string): HandshakeResult
         }
     end
 
-    -- Step 2: Authenticated handshake against protected status endpoint
     local statusRes = self:requestJson("GET", "/api/roblox/plugin/status", nil, true)
     if not statusRes.ok then
         local isAuthFailure = (statusRes.statusCode == 401 or statusRes.statusCode == 403 or statusRes.statusCode == 503)
@@ -369,7 +473,7 @@ function AuthClient:verifyAndConnect(placeName: string): HandshakeResult
         engineVersion = engineVersion,
         placeName = placeName,
         pendingCount = pending,
-        message = "Authenticated with NOVA Engine" .. (if engineVersion then (" v" .. engineVersion) else ""),
+        message = "Connected to NOVA Engine" .. (if engineVersion then (" v" .. engineVersion) else ""),
     }
 end
 
@@ -390,12 +494,32 @@ function AuthClient:syncSnapshot(placeName: string, explorerTree: { [string]: { 
     }, true)
 end
 
-function AuthClient:ackOperation(operationId: string, status: string, detail: string): HttpResult
-    return self:requestJson("POST", "/api/roblox/plugin/ack", {
+function AuthClient:pushScriptSync(placeName: string, scripts: { any }): HttpResult
+    return self:requestJson("POST", "/api/roblox/plugin/scripts/sync", {
+        projectId = self._sessionId,
+        sessionId = self._sessionId,
+        placeName = placeName,
+        scripts = scripts,
+    }, true)
+end
+
+function AuthClient:ackOperation(
+    operationId: string,
+    status: string,
+    detail: string,
+    diagnostics: { [string]: any }?
+): HttpResult
+    local payload: { [string]: any } = {
         operationId = operationId,
         status = status,
         detail = string.sub(detail, 1, 950),
-    }, true)
+    }
+    if diagnostics then
+        payload.errorCode = diagnostics.errorCode
+        payload.durationMs = diagnostics.durationMs
+        payload.failedProperties = diagnostics.failedProperties
+    end
+    return self:requestJson("POST", "/api/roblox/plugin/ack", payload, true)
 end
 
 function AuthClient:sendChat(message: string, contextText: string): HttpResult
@@ -405,6 +529,25 @@ function AuthClient:sendChat(message: string, contextText: string): HttpResult
         context = contextText,
         source = "nova-roblox-plugin-v" .. Config.PLUGIN_VERSION,
     }, true)
+end
+
+function AuthClient:sendFeedback(prompt: string, response: string, rating: number, mode: string?): HttpResult
+    return self:requestJson("POST", "/api/engine/autotrain/feedback", {
+        projectId = self._sessionId,
+        prompt = prompt,
+        response = response,
+        rating = rating,
+        mode = mode or "STUDIO_BUILDER",
+        channel = "STUDIO_PLUGIN",
+    }, true)
+end
+
+function AuthClient:triggerAutoTrain(): HttpResult
+    return self:requestJson("POST", "/api/engine/autotrain/full-cycle", {}, true)
+end
+
+function AuthClient:getModelStatus(): HttpResult
+    return self:requestJson("GET", "/api/engine/model/status", nil, true)
 end
 
 function AuthClient:pushArtifact(payload: { [string]: any }): HttpResult

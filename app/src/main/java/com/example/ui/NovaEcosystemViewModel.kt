@@ -1,11 +1,16 @@
 package com.example.ui
 
 import android.graphics.Bitmap
+import android.util.Base64
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
+import com.example.data.ai.NovaAudioAttachment
 import com.example.data.ai.NovaFirebaseAiEngine
+import com.example.data.ai.NovaWebsiteAnalyzer
+import com.example.data.audio.NovaSongNote
+import com.example.data.audio.NovaSongSpec
 import com.example.data.firestore.NovaWorkspaceRepository
 import com.example.data.mcp.NovaMcpClient
 import com.example.data.mcp.NovaMcpRegistry
@@ -39,8 +44,8 @@ import com.example.security.saveCustomDebugToken
 import com.example.security.switchToRecaptchaMode
 import com.example.security.verifyAppCheckToken
 import com.google.firebase.firestore.FirebaseFirestoreException
-import com.google.firebase.ai.type.QuotaExceededException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,6 +59,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -62,6 +68,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import java.io.ByteArrayOutputStream
 import java.util.UUID
 
 sealed interface UiState<out T> {
@@ -137,6 +144,12 @@ class NovaEcosystemViewModel(
 
     private val _appCheckDiagnostics = MutableStateFlow(AppCheckDiagnostics())
     val appCheckDiagnostics: StateFlow<AppCheckDiagnostics> = _appCheckDiagnostics.asStateFlow()
+
+    private val _serverTokenConfigured = MutableStateFlow(backendRepo.hasCustomSessionToken())
+    val serverTokenConfigured: StateFlow<Boolean> = _serverTokenConfigured.asStateFlow()
+
+    val activeAiProviderLabel: String
+        get() = if (isStandaloneMode) "NOVA Server Engine" else "Firebase AI (Google)"
 
     // In-memory state used only when running standalone without Firebase config
     private val localProjects = MutableStateFlow(
@@ -235,6 +248,12 @@ class NovaEcosystemViewModel(
 
     init {
         appContext?.let { ctx ->
+            val prefs = ctx.getSharedPreferences(SERVER_PREFS_NAME, Context.MODE_PRIVATE)
+            val savedToken = prefs.getString(SERVER_TOKEN_KEY, "").orEmpty()
+            if (savedToken.isNotBlank()) {
+                backendRepo.setCustomSessionToken(savedToken)
+                _serverTokenConfigured.value = true
+            }
             NovaMcpRegistry.initialize(ctx)
             reconnectSavedExternalConnectors(ctx)
         }
@@ -251,7 +270,26 @@ class NovaEcosystemViewModel(
             _selectedProjectId.value = LOCAL_DEFAULT_PROJECT_ID
         }
         refreshBackendTelemetry()
-        refreshAppCheckDiagnostics(forceRefresh = false)
+        if (!isStandaloneMode) {
+            refreshAppCheckDiagnostics(forceRefresh = false)
+        }
+    }
+
+    fun saveNovaServerToken(rawToken: String) {
+        val clean = rawToken.trim()
+        backendRepo.setCustomSessionToken(clean)
+        _serverTokenConfigured.value = clean.isNotBlank()
+        appContext?.getSharedPreferences(SERVER_PREFS_NAME, Context.MODE_PRIVATE)
+            ?.edit()
+            ?.apply {
+                if (clean.isBlank()) remove(SERVER_TOKEN_KEY) else putString(SERVER_TOKEN_KEY, clean)
+            }
+            ?.apply()
+        _bannerFeedback.value = if (clean.isBlank()) {
+            "NOVA Server token cleared."
+        } else {
+            "NOVA Server token saved on this device."
+        }
     }
 
     private fun reconnectSavedExternalConnectors(context: Context) {
@@ -570,22 +608,6 @@ class NovaEcosystemViewModel(
         return sanitizedRaw
     }
 
-    private suspend fun buildCloudAiErrorMessage(e: Exception, fallback: String): String {
-        val raw = e.localizedMessage.orEmpty()
-        val lower = raw.lowercase()
-        return when {
-            e is QuotaExceededException || "resource_exhausted" in lower ||
-                "quota exceeded" in lower || "rate limit" in lower ||
-                Regex("\\b429\\b").containsMatchIn(lower) ->
-                "Google AI quota or rate limit reached for NOVA Cloud AI. Wait for the quota window to reset, or review Firebase AI Logic usage and billing."
-            Regex("\\b404\\b").containsMatchIn(lower) ->
-                "The configured NOVA Cloud AI model was not found or is not enabled for this Firebase project. Check the Firebase AI Logic model configuration."
-            Regex("\\b400\\b").containsMatchIn(lower) ->
-                "Google AI rejected the request configuration. The error has been logged for diagnosis."
-            else -> buildAppCheckErrorMessage(e, fallback)
-        }
-    }
-
     fun activeProject(): NovaProject? {
         val current = (projectsState.value as? UiState.Success)?.data ?: return null
         return current.firstOrNull { it.id == _selectedProjectId.value } ?: current.firstOrNull()
@@ -686,19 +708,35 @@ class NovaEcosystemViewModel(
         }
     }
 
-    fun sendEnginePrompt(prompt: String, attachedImage: Bitmap? = null) {
-        val trimmed = prompt.trim()
-        if (trimmed.isEmpty()) return
+    fun sendEnginePrompt(
+        prompt: String,
+        attachedImage: Bitmap? = null,
+        attachedAudio: NovaAudioAttachment? = null,
+    ) {
+        val rawPrompt = prompt.trim()
+        val effectivePrompt = when {
+            rawPrompt.isNotEmpty() -> rawPrompt
+            attachedAudio != null && attachedImage != null -> "Analyze this image and music/audio clip together in detail."
+            attachedAudio != null -> "Listen to and analyze this music/audio clip (genre, mood, estimated tempo, instruments, vocals/lyrics, and key takeaways)."
+            attachedImage != null -> "Analyze this image in detail."
+            else -> return
+        }
         val project = activeProject() ?: run {
             _bannerFeedback.value = "Create or select a workspace project first."
             return
         }
         val mode = _selectedMode.value
         val recentHistory = (messagesState.value as? UiState.Success)?.data.orEmpty()
+        val detectedUrl = NovaWebsiteAnalyzer.extractFirstHttpsUrl(effectivePrompt)
+        val attachmentPrefix = buildList {
+            if (attachedImage != null) add("[Image]")
+            if (attachedAudio != null) add("[Audio: ${attachedAudio.displayName}]")
+        }.joinToString(" ")
+        val recordedUserText = if (attachmentPrefix.isNotEmpty()) "$attachmentPrefix $effectivePrompt" else effectivePrompt
 
         val isNewChatSession = project.name.trim().equals("New Chat", ignoreCase = true)
         if (isNewChatSession) {
-            val derivedTitle = deriveChatTitle(trimmed)
+            val derivedTitle = deriveChatTitle(effectivePrompt)
             localProjects.update { list ->
                 list.map { if (it.id == project.id) it.copy(name = derivedTitle) else it }
             }
@@ -716,25 +754,138 @@ class NovaEcosystemViewModel(
             // Save without blocking the first model token on Firestore latency.
             viewModelScope.launch {
                 runCatching {
-                    recordMessage(project.id, "USER", mode, trimmed)
+                    recordMessage(project.id, "USER", mode, recordedUserText)
                 }.onFailure { Log.w(TAG, "Could not persist user message.", it) }
             }
 
             try {
-                val finalContent = firebaseAiEngine.generate(
-                    prompt = trimmed,
-                    projectId = project.id,
-                    assistantMode = mode.name,
-                    projectContext = project.contextSummary,
-                    recentHistory = recentHistory.map { it.role to it.content },
-                    attachedImage = attachedImage,
-                    onStatus = { status ->
-                        _engineStreamState.value = EngineStreamState.Streaming(status)
-                    },
-                    onChunk = { partial ->
-                        _engineStreamState.value = EngineStreamState.Streaming(partial)
-                    },
-                )
+                val modalities = buildList {
+                    if (attachedImage != null) add("image")
+                    if (attachedAudio != null) add("audio")
+                    if (detectedUrl != null) add("website")
+                }.ifEmpty { listOf("text") }.joinToString("+")
+
+                val finalContent: String
+                val auditAction: String
+                val auditDetail: String
+
+                if (isStandaloneMode) {
+                    // Non-Google / local mode routes strictly to the NOVA Server Engine (never Firebase AI Logic).
+                    val backendUrl = project.backendUrl.ifBlank { DEFAULT_NOVA_BACKEND_URL }
+                    val serverResult = when {
+                        attachedImage != null -> {
+                            _engineStreamState.value = EngineStreamState.Streaming("Sending image to NOVA Server…")
+                            val encodedImage = withContext(Dispatchers.IO) {
+                                encodeBitmapToJpegBase64(attachedImage)
+                            }
+                            backendRepo.analyzeImageWithNovaServer(
+                                baseUrl = backendUrl,
+                                projectId = project.id,
+                                base64Data = encodedImage,
+                                mimeType = "image/jpeg",
+                                filename = "attachment.jpg",
+                                prompt = effectivePrompt,
+                            )
+                        }
+                        attachedAudio != null -> {
+                            if (attachedAudio.bytes.size.toLong() > NovaBackendRepository.MAX_SERVER_AUDIO_BYTES) {
+                                throw IllegalArgumentException(
+                                    "Audio file exceeds the 4 MB NOVA Server limit. Choose a smaller clip, or sign in with Google to use Firebase AI."
+                                )
+                            }
+                            _engineStreamState.value = EngineStreamState.Streaming("Sending audio to NOVA Server…")
+                            val encodedAudio = withContext(Dispatchers.IO) {
+                                Base64.encodeToString(attachedAudio.bytes, Base64.NO_WRAP)
+                            }
+                            backendRepo.analyzeAudioWithNovaServer(
+                                baseUrl = backendUrl,
+                                projectId = project.id,
+                                base64Data = encodedAudio,
+                                mimeType = attachedAudio.mimeType,
+                                filename = attachedAudio.displayName,
+                                prompt = effectivePrompt,
+                            )
+                        }
+                        detectedUrl != null -> {
+                            _engineStreamState.value = EngineStreamState.Streaming("Reading website via NOVA Server…")
+                            backendRepo.analyzeWebsiteWithNovaServer(
+                                baseUrl = backendUrl,
+                                projectId = project.id,
+                                url = detectedUrl,
+                                prompt = effectivePrompt,
+                            )
+                        }
+                        else -> {
+                            _engineStreamState.value = EngineStreamState.Streaming("Generating with NOVA Server Engine…")
+                            backendRepo.generateWithNovaServer(
+                                baseUrl = backendUrl,
+                                projectId = project.id,
+                                prompt = effectivePrompt,
+                                mode = mode.name,
+                                contextSummary = project.contextSummary,
+                                fetchWebsite = true,
+                            )
+                        }
+                    }
+
+                    val dispatch = serverResult.getOrElse { err ->
+                        throw IllegalStateException(
+                            NovaSecurityGuard.sanitizeExceptionMessage(
+                                err,
+                                "Could not reach NOVA Server Engine. Check your Server URL in Settings, or sign in with Google to use Firebase AI."
+                            )
+                        )
+                    }
+                    if (!dispatch.ok) {
+                        throw IllegalStateException(NovaBackendRepository.parseServerErrorMessage(dispatch))
+                    }
+                    val respJson = runCatching { org.json.JSONObject(dispatch.rawJson) }.getOrNull()
+                    finalContent = respJson?.optString("reply")?.takeIf { it.isNotBlank() }
+                        ?: dispatch.summary.takeIf { it.isNotBlank() }
+                        ?: throw IllegalStateException("NOVA Server Engine returned an empty response.")
+                    val provider = respJson?.optString("aiProvider")?.takeIf { it.isNotBlank() }
+                        ?: respJson?.optString("provider")?.takeIf { it.isNotBlank() }
+                        ?: "nova-server-engine"
+                    auditAction = "nova_server_inference"
+                    auditDetail = "Generated using NOVA Server Engine ($provider, modality=$modalities)."
+                } else {
+                    // Google Sign-In mode uses Firebase AI Logic.
+                    var websiteContext = ""
+                    if (detectedUrl != null) {
+                        _engineStreamState.value = EngineStreamState.Streaming("Reading website…")
+                        websiteContext = NovaWebsiteAnalyzer.fetchAndAnalyze(detectedUrl).fold(
+                            onSuccess = { snapshot -> snapshot.toPromptContext() },
+                            onFailure = { err ->
+                                val safeReason = NovaSecurityGuard.sanitizeExceptionMessage(err, "Could not fetch website content.")
+                                "Attempted to read website $detectedUrl, but it could not be loaded ($safeReason). Be honest that the live page was unavailable and do not invent its contents."
+                            },
+                        )
+                    } else if (attachedAudio != null) {
+                        _engineStreamState.value = EngineStreamState.Streaming("Analyzing audio…")
+                    } else if (attachedImage != null) {
+                        _engineStreamState.value = EngineStreamState.Streaming("Analyzing image…")
+                    }
+
+                    finalContent = firebaseAiEngine.generate(
+                        prompt = effectivePrompt,
+                        projectId = project.id,
+                        assistantMode = mode.name,
+                        projectContext = project.contextSummary,
+                        recentHistory = recentHistory.map { it.role to it.content },
+                        attachedImage = attachedImage,
+                        attachedAudio = attachedAudio,
+                        websiteContext = websiteContext,
+                        onStatus = { status ->
+                            _engineStreamState.value = EngineStreamState.Streaming(status)
+                        },
+                        onChunk = { partial ->
+                            _engineStreamState.value = EngineStreamState.Streaming(partial)
+                        },
+                    )
+                    auditAction = "firebase_ai_inference"
+                    auditDetail = "Generated using Firebase AI Logic (${NovaFirebaseAiEngine.modelForMode(mode.name)}, modality=$modalities)."
+                }
+
                 val extractedCode = extractFirstCodeBlock(finalContent)
                 recordMessage(
                     projectId = project.id,
@@ -749,42 +900,54 @@ class NovaEcosystemViewModel(
                         recordAudit(
                             projectId = project.id,
                             channel = AuditChannel.NOVA_ENGINE,
-                            action = "firebase_ai_inference",
+                            action = auditAction,
                             target = project.name,
                             status = AuditStatus.SUCCESS,
-                            detail = "Generated using Firebase AI Logic (${NovaFirebaseAiEngine.modelForMode(mode.name)}).",
+                            detail = auditDetail,
                         )
                     }.onFailure { Log.w(TAG, "Could not persist inference audit.", it) }
                 }
                 _engineStreamState.value = EngineStreamState.Idle
             } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "NOVA Firebase AI timed out.", e)
+                Log.e(TAG, "NOVA inference timed out.", e)
+                val failAction = if (isStandaloneMode) "nova_server_inference" else "firebase_ai_inference"
+                val failMsg = if (isStandaloneMode) {
+                    "NOVA Server Engine timed out. Please try again."
+                } else {
+                    "NOVA cloud AI timed out. Please try again."
+                }
                 runCatching {
                     recordAudit(
                         projectId = project.id,
                         channel = AuditChannel.NOVA_ENGINE,
-                        action = "firebase_ai_inference",
+                        action = failAction,
                         target = project.name,
                         status = AuditStatus.ERROR,
-                        detail = "Inference timed out after fallback.",
+                        detail = failMsg,
                     )
                 }
-                _engineStreamState.value = EngineStreamState.Error(
-                    "NOVA cloud AI timed out. Please try again."
-                )
+                _engineStreamState.value = EngineStreamState.Error(failMsg)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "NOVA Firebase AI inference failed.", e)
-                val friendlyError = buildCloudAiErrorMessage(
-                    e = e,
-                    fallback = "NOVA cloud AI could not generate a response.",
-                )
+                Log.e(TAG, "NOVA inference failed.", e)
+                val failAction = if (isStandaloneMode) "nova_server_inference" else "firebase_ai_inference"
+                val friendlyError = if (isStandaloneMode) {
+                    NovaSecurityGuard.sanitizeExceptionMessage(
+                        e,
+                        "NOVA Server Engine could not generate a response."
+                    )
+                } else {
+                    buildAppCheckErrorMessage(
+                        e = e,
+                        fallback = "NOVA cloud AI could not generate a response.",
+                    )
+                }
                 runCatching {
                     recordAudit(
                         projectId = project.id,
                         channel = AuditChannel.NOVA_ENGINE,
-                        action = "firebase_ai_inference",
+                        action = failAction,
                         target = project.name,
                         status = AuditStatus.ERROR,
                         detail = friendlyError,
@@ -1241,9 +1404,37 @@ private fun argString(args: Map<String, JsonElement>, key: String, default: Stri
                 val songPrompt = argString(args, "prompt", "Nova theme").trim()
                 val genre = argString(args, "genre", "Lo-Fi").trim()
                 onProgress("Composing song: $songPrompt ($genre)…")
-                val song = runCatching {
-                    firebaseAiEngine.generateSong(songPrompt, genre)
-                }.getOrElse { com.example.data.audio.NovaSongSpec.defaultSample() }
+                val song: NovaSongSpec = if (isStandaloneMode) {
+                    val backendUrl = project.backendUrl.ifBlank { DEFAULT_NOVA_BACKEND_URL }
+                    val res = backendRepo.generateSongWithNovaServer(backendUrl, songPrompt, genre)
+                    val dispatch = res.getOrElse { err ->
+                        return buildJsonObject {
+                            put("ok", false)
+                            put(
+                                "error",
+                                NovaSecurityGuard.sanitizeExceptionMessage(
+                                    err,
+                                    "Could not reach NOVA Server Engine to generate song."
+                                ),
+                            )
+                        }
+                    }
+                    if (!dispatch.ok) {
+                        return buildJsonObject {
+                            put("ok", false)
+                            put("error", NovaBackendRepository.parseServerErrorMessage(dispatch))
+                        }
+                    }
+                    parseServerSongJson(dispatch.rawJson)
+                        ?: return buildJsonObject {
+                            put("ok", false)
+                            put("error", "NOVA Server Engine returned an invalid song payload.")
+                        }
+                } else {
+                    runCatching {
+                        firebaseAiEngine.generateSong(songPrompt, genre)
+                    }.getOrElse { NovaSongSpec.defaultSample() }
+                }
 
                 val songJson = song.toJsonString()
                 val responseMarkdown = buildString {
@@ -1317,68 +1508,103 @@ private fun argString(args: Map<String, JsonElement>, key: String, default: Stri
         viewModelScope.launch {
             _planState.value = PlanUiState.Loading
             try {
-                val rawPlan = firebaseAiEngine.generate(
-                    prompt = """
-                        Create a safe, ordered implementation plan for this goal: $trimmed
-                        Target: $targetHint
-                        Return ONLY one valid JSON object with keys:
-                        goal, reasoningSummary, architectureNotes, steps.
-                        steps must be an array of objects with keys:
-                        stepNumber, title, targetPlatform, actionType, targetPath,
-                        payloadPreview, verificationCheck, requiresConfirmation.
-                        Mark destructive or externally modifying steps requiresConfirmation=true.
-                    """.trimIndent(),
-                    projectId = "${project.id}:planner",
-                    assistantMode = "STUDIO_BUILDER",
-                    projectContext = project.contextSummary + "\n" + buildLiveTelemetrySnapshot(),
-                    recentHistory = emptyList(),
-                    attachedImage = null,
-                    onStatus = {},
-                    onChunk = {},
-                )
-                val jsonStart = rawPlan.indexOf('{')
-                val jsonEnd = rawPlan.lastIndexOf('}')
-                check(jsonStart >= 0 && jsonEnd > jsonStart) { "Local model did not return a valid JSON plan." }
-                val json = org.json.JSONObject(rawPlan.substring(jsonStart, jsonEnd + 1))
-                val stepsJson = json.optJSONArray("steps")
-                    ?: throw IllegalStateException("Local plan is missing its steps array.")
-                val steps = (0 until stepsJson.length()).map { index ->
-                    val step = stepsJson.getJSONObject(index)
-                    AutonomousPlanStep(
-                        stepNumber = step.optInt("stepNumber", index + 1),
-                        title = step.optString("title", "Plan step ${index + 1}"),
-                        targetPlatform = step.optString("targetPlatform", targetHint),
-                        actionType = step.optString("actionType", "manual_review"),
-                        targetPath = step.optString("targetPath", ""),
-                        payloadPreview = step.optString("payloadPreview", ""),
-                        verificationCheck = step.optString("verificationCheck", "Review the result manually."),
-                        requiresConfirmation = step.optBoolean("requiresConfirmation", true),
+                val plan: AutonomousPlan
+                val auditAction: String
+                val auditDetail: String
+
+                if (isStandaloneMode) {
+                    val backendUrl = project.backendUrl.ifBlank { DEFAULT_NOVA_BACKEND_URL }
+                    val res = backendRepo.generatePlanWithNovaServer(
+                        baseUrl = backendUrl,
+                        projectId = project.id,
+                        goal = trimmed,
+                        mode = _selectedMode.value.name,
+                        contextSummary = project.contextSummary + "\n" + buildLiveTelemetrySnapshot(),
                     )
+                    val dispatch = res.getOrElse { err ->
+                        throw IllegalStateException(
+                            NovaSecurityGuard.sanitizeExceptionMessage(
+                                err,
+                                "Could not reach NOVA Server Engine for planning."
+                            )
+                        )
+                    }
+                    if (!dispatch.ok) {
+                        throw IllegalStateException(NovaBackendRepository.parseServerErrorMessage(dispatch))
+                    }
+                    plan = parseServerPlanJson(dispatch.rawJson, trimmed, targetHint)
+                    auditAction = "nova_server_autonomous_plan"
+                    auditDetail = "Generated ${plan.steps.size} plan steps using NOVA Server Engine."
+                } else {
+                    val rawPlan = firebaseAiEngine.generate(
+                        prompt = """
+                            Create a safe, ordered implementation plan for this goal: $trimmed
+                            Target: $targetHint
+                            Return ONLY one valid JSON object with keys:
+                            goal, reasoningSummary, architectureNotes, steps.
+                            steps must be an array of objects with keys:
+                            stepNumber, title, targetPlatform, actionType, targetPath,
+                            payloadPreview, verificationCheck, requiresConfirmation.
+                            Mark destructive or externally modifying steps requiresConfirmation=true.
+                        """.trimIndent(),
+                        projectId = "${project.id}:planner",
+                        assistantMode = "STUDIO_BUILDER",
+                        projectContext = project.contextSummary + "\n" + buildLiveTelemetrySnapshot(),
+                        recentHistory = emptyList(),
+                        attachedImage = null,
+                        onStatus = {},
+                        onChunk = {},
+                    )
+                    val jsonStart = rawPlan.indexOf('{')
+                    val jsonEnd = rawPlan.lastIndexOf('}')
+                    check(jsonStart >= 0 && jsonEnd > jsonStart) { "Local model did not return a valid JSON plan." }
+                    val json = org.json.JSONObject(rawPlan.substring(jsonStart, jsonEnd + 1))
+                    val stepsJson = json.optJSONArray("steps")
+                        ?: throw IllegalStateException("Local plan is missing its steps array.")
+                    val steps = (0 until stepsJson.length()).map { index ->
+                        val step = stepsJson.getJSONObject(index)
+                        AutonomousPlanStep(
+                            stepNumber = step.optInt("stepNumber", index + 1),
+                            title = step.optString("title", "Plan step ${index + 1}"),
+                            targetPlatform = step.optString("targetPlatform", targetHint),
+                            actionType = step.optString("actionType", "manual_review"),
+                            targetPath = step.optString("targetPath", ""),
+                            payloadPreview = step.optString("payloadPreview", ""),
+                            verificationCheck = step.optString("verificationCheck", "Review the result manually."),
+                            requiresConfirmation = step.optBoolean("requiresConfirmation", true),
+                        )
+                    }
+                    check(steps.isNotEmpty()) { "Local model returned a plan with no steps." }
+                    plan = AutonomousPlan(
+                        goal = json.optString("goal", trimmed),
+                        reasoningSummary = json.optString("reasoningSummary", ""),
+                        architectureNotes = json.optString("architectureNotes", ""),
+                        steps = steps,
+                    )
+                    auditAction = "firebase_autonomous_plan"
+                    auditDetail = "Generated ${plan.steps.size} plan steps using Firebase AI Logic."
                 }
-                check(steps.isNotEmpty()) { "Local model returned a plan with no steps." }
-                val plan = AutonomousPlan(
-                    goal = json.optString("goal", trimmed),
-                    reasoningSummary = json.optString("reasoningSummary", ""),
-                    architectureNotes = json.optString("architectureNotes", ""),
-                    steps = steps,
-                )
                 _planState.value = PlanUiState.Ready(plan)
                 recordAudit(
                     projectId = project.id,
                     channel = AuditChannel.NOVA_ENGINE,
-                    action = "firebase_autonomous_plan",
+                    action = auditAction,
                     target = targetHint,
                     status = AuditStatus.SUCCESS,
-                    detail = "Generated ${plan.steps.size} plan steps using Firebase AI Logic.",
+                    detail = auditDetail,
                 )
             } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Local autonomous planning timed out.", e)
+                Log.e(TAG, "Autonomous planning timed out.", e)
                 _planState.value = PlanUiState.Error("Autonomous planning timed out. Please try again.")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Local autonomous planning failed.", e)
-                val friendlyError = buildAppCheckErrorMessage(e, "Autonomous planning failed.")
+                Log.e(TAG, "Autonomous planning failed.", e)
+                val friendlyError = if (isStandaloneMode) {
+                    NovaSecurityGuard.sanitizeExceptionMessage(e, "NOVA Server autonomous planning failed.")
+                } else {
+                    buildAppCheckErrorMessage(e, "Autonomous planning failed.")
+                }
                 _planState.value = PlanUiState.Error(friendlyError)
             }
         }
@@ -2175,6 +2401,9 @@ private fun argString(args: Map<String, JsonElement>, key: String, default: Stri
         const val TAG = "NovaEcosystemVM"
         const val STOP_TIMEOUT_MS = 5000L
         const val LOCAL_DEFAULT_PROJECT_ID = "local_nova_workspace"
+        private const val SERVER_PREFS_NAME = "nova_server_session"
+        private const val SERVER_TOKEN_KEY = "nova_server_session_token"
+        private const val MAX_SERVER_IMAGE_DIM = 1280
 
         fun deriveChatTitle(prompt: String): String {
             val trimmed = prompt.trim().replace(Regex("\\s+"), " ")
@@ -2187,6 +2416,109 @@ private fun argString(args: Map<String, JsonElement>, key: String, default: Stri
             } else {
                 cut + "…"
             }
+        }
+
+        fun encodeBitmapToJpegBase64(bitmap: Bitmap): String {
+            val maxDim = maxOf(bitmap.width, bitmap.height)
+            val scaled = if (maxDim > MAX_SERVER_IMAGE_DIM) {
+                val scale = MAX_SERVER_IMAGE_DIM.toFloat() / maxDim.toFloat()
+                Bitmap.createScaledBitmap(
+                    bitmap,
+                    (bitmap.width * scale).toInt().coerceAtLeast(1),
+                    (bitmap.height * scale).toInt().coerceAtLeast(1),
+                    true,
+                )
+            } else {
+                bitmap
+            }
+            val out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 80, out)
+            if (scaled !== bitmap) scaled.recycle()
+            return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        }
+
+        fun parseServerSongJson(rawJson: String): NovaSongSpec? = runCatching {
+            val root = org.json.JSONObject(rawJson)
+            val songObj = root.optJSONObject("song") ?: root
+            val bpm = songObj.optInt("tempoBpm", songObj.optInt("bpm", 120)).coerceIn(40, 220)
+            val beatsPerSec = bpm / 60.0f
+            val chordsArr = songObj.optJSONArray("chords")
+            val chords = buildList {
+                if (chordsArr != null) {
+                    for (i in 0 until chordsArr.length()) {
+                        val c = chordsArr.optString(i).trim()
+                        if (c.isNotEmpty()) add(c)
+                    }
+                }
+            }.ifEmpty { listOf("Am", "F", "C", "G") }
+
+            val melodyNotes = mutableListOf<NovaSongNote>()
+            val bassNotes = mutableListOf<NovaSongNote>()
+            val notesArr = songObj.optJSONArray("notes")
+            if (notesArr != null) {
+                var melodyBeat = 0f
+                var bassBeat = 0f
+                for (i in 0 until notesArr.length()) {
+                    val n = notesArr.optJSONObject(i) ?: continue
+                    val noteName = n.optString("note", "C").trim().ifEmpty { "C" }
+                    val octave = n.optInt("octave", 4).coerceIn(1, 7)
+                    val durSec = n.optDouble("durationSeconds", 0.5).toFloat().coerceAtLeast(0.1f)
+                    val durBeats = (durSec * beatsPerSec).coerceAtLeast(0.25f)
+                    val voice = n.optString("voice", "melody").lowercase()
+                    if (voice == "bass") {
+                        bassNotes += NovaSongNote("$noteName$octave", bassBeat, durBeats)
+                        bassBeat += durBeats
+                    } else {
+                        melodyNotes += NovaSongNote("$noteName$octave", melodyBeat, durBeats)
+                        melodyBeat += durBeats
+                    }
+                }
+            }
+
+            NovaSongSpec(
+                title = songObj.optString("title", "Untitled Nova Song"),
+                genre = songObj.optString("genre", "Synthwave"),
+                mood = songObj.optString("mood", "Energetic"),
+                tempoBpm = bpm,
+                key = songObj.optString("key", "C Major"),
+                timeSignature = songObj.optString("timeSignature", "4/4"),
+                chords = chords,
+                melodyNotes = melodyNotes.ifEmpty { NovaSongSpec.defaultSample().melodyNotes },
+                bassNotes = bassNotes.ifEmpty { NovaSongSpec.defaultSample().bassNotes },
+                lyrics = songObj.optString("lyrics", ""),
+                description = songObj.optString("description", "Composed by NOVA Server Engine."),
+            )
+        }.getOrNull()
+
+        fun parseServerPlanJson(
+            rawJson: String,
+            fallbackGoal: String,
+            targetHint: String,
+        ): AutonomousPlan {
+            val root = org.json.JSONObject(rawJson)
+            val planObj = root.optJSONObject("plan") ?: root
+            val stepsJson = planObj.optJSONArray("steps")
+                ?: throw IllegalStateException("NOVA Server plan is missing its steps array.")
+            val steps = (0 until stepsJson.length()).map { index ->
+                val step = stepsJson.getJSONObject(index)
+                AutonomousPlanStep(
+                    stepNumber = step.optInt("stepNumber", index + 1),
+                    title = step.optString("title", "Plan step ${index + 1}"),
+                    targetPlatform = step.optString("targetPlatform", targetHint),
+                    actionType = step.optString("actionType", "manual_review"),
+                    targetPath = step.optString("targetPath", ""),
+                    payloadPreview = step.optString("payloadPreview", ""),
+                    verificationCheck = step.optString("verificationCheck", "Review the result manually."),
+                    requiresConfirmation = step.optBoolean("requiresConfirmation", true),
+                )
+            }
+            check(steps.isNotEmpty()) { "NOVA Server returned a plan with no steps." }
+            return AutonomousPlan(
+                goal = planObj.optString("goal", fallbackGoal),
+                reasoningSummary = planObj.optString("reasoningSummary", ""),
+                architectureNotes = planObj.optString("architectureNotes", ""),
+                steps = steps,
+            )
         }
     }
 }

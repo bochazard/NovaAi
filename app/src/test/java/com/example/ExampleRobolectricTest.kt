@@ -49,12 +49,13 @@ class ExampleRobolectricTest {
         assertTrue(luaPlugin.contains("PointLight"))
         assertTrue(luaPlugin.contains("NovaChatHistoryJson"))
         assertTrue(luaPlugin.contains("/api/roblox/plugin/chat"))
-        assertTrue(luaPlugin.contains("DIRECT TOOL DISPATCH TRIGGERS"))
+        assertTrue(luaPlugin.contains("addQuickTool"))
+        assertTrue(luaPlugin.contains("runAndLogQuickTool"))
         assertTrue(luaPlugin.contains("One-Click Connect"))
         assertTrue(luaPlugin.contains("NovaHudGui"))
         assertTrue(luaPlugin.contains("NovaBeacon"))
         assertTrue(luaPlugin.contains("NovaSessionToken"))
-        assertTrue(luaPlugin.contains("Auto-Reconnect"))
+        assertTrue(luaPlugin.contains("NovaAutoReconnect"))
         assertFalse(luaPlugin.contains("loadstring("))
         assertFalse(luaPlugin.contains("AIza"))
 
@@ -407,5 +408,144 @@ class ExampleRobolectricTest {
         assertEquals(sampleSong.title, parsed?.title)
         assertEquals(sampleSong.genre, parsed?.genre)
         assertEquals(sampleSong.tempoBpm, parsed?.tempoBpm)
+    }
+
+    @Test
+    fun `website analyzer validates public https urls extracts clean text and strips scripts`() {
+        assertEquals(
+            "https://example.com/docs",
+            com.example.data.ai.NovaWebsiteAnalyzer.extractFirstHttpsUrl("Check out https://example.com/docs!"),
+        )
+        assertEquals(
+            null,
+            com.example.data.ai.NovaWebsiteAnalyzer.extractFirstHttpsUrl("No link here"),
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            com.example.data.ai.NovaWebsiteAnalyzer.validateSafePublicHttpsUrl("http://example.com", resolveDns = false)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            com.example.data.ai.NovaWebsiteAnalyzer.validateSafePublicHttpsUrl("https://127.0.0.1/secret", resolveDns = false)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            com.example.data.ai.NovaWebsiteAnalyzer.validateSafePublicHttpsUrl("https://192.168.0.1/admin", resolveDns = false)
+        }
+        assertEquals(
+            "https://example.com/page",
+            com.example.data.ai.NovaWebsiteAnalyzer.validateSafePublicHttpsUrl("https://example.com/page", resolveDns = false),
+        )
+
+        val html = """
+            <html>
+              <head>
+                <title>NOVA Web Test</title>
+                <meta name="description" content="Multimodal page analysis demo" />
+                <script>var hidden = "secret-script";</script>
+                <style>.x { color: #7C3AED; }</style>
+              </head>
+              <body>
+                <h1>Heading One</h1>
+                <p>Hello from the analyzed page.</p>
+              </body>
+            </html>
+        """.trimIndent()
+        val snap = com.example.data.ai.NovaWebsiteAnalyzer.parseHtmlSnapshot(html, "https://example.com/demo")
+        assertEquals("NOVA Web Test", snap.title)
+        assertEquals("Multimodal page analysis demo", snap.description)
+        assertEquals(listOf("Heading One"), snap.headings)
+        assertFalse(snap.textExcerpt.contains("secret-script"))
+        assertTrue(snap.textExcerpt.contains("Hello from the analyzed page"))
+        assertTrue(snap.toPromptContext().contains("NOVA Web Test"))
+        assertEquals(18L * 1024L * 1024L, com.example.data.ai.NovaAudioAttachment.MAX_BYTES)
+    }
+
+    @Test
+    fun `nova server mode token state error messages and json parsers work cleanly`() {
+        val repo = com.example.data.remote.NovaBackendRepository()
+        assertFalse(repo.hasCustomSessionToken())
+        repo.setCustomSessionToken("  sample-token-123  ")
+        assertTrue(repo.hasCustomSessionToken())
+        repo.setCustomSessionToken("   ")
+        assertFalse(repo.hasCustomSessionToken())
+
+        val authErr = com.example.data.remote.NovaBackendRepository.parseServerErrorMessage(
+            com.example.data.remote.NovaDispatchResult(
+                ok = false,
+                httpCode = 401,
+                summary = "Unauthorized",
+                rawJson = "{}",
+            )
+        )
+        assertTrue(authErr.contains("NOVA_SESSION_TOKEN"))
+        assertTrue(authErr.contains("Google"))
+
+        val notFoundErr = com.example.data.remote.NovaBackendRepository.parseServerErrorMessage(
+            com.example.data.remote.NovaDispatchResult(
+                ok = false,
+                httpCode = 404,
+                summary = "Not Found",
+                rawJson = "{}",
+            )
+        )
+        assertTrue(notFoundErr.contains("nova-engine"))
+
+        val serverSongJson = """
+            {
+              "ok": true,
+              "song": {
+                "title": "Nova Server Beat",
+                "genre": "Synthwave",
+                "mood": "Bright",
+                "key": "A Minor",
+                "bpm": 120,
+                "chords": ["Am", "F", "C", "G"],
+                "notes": [
+                  { "note": "A", "octave": 4, "durationSeconds": 0.5, "voice": "melody", "velocity": 0.9 },
+                  { "note": "C", "octave": 5, "durationSeconds": 0.5, "voice": "melody", "velocity": 0.85 },
+                  { "note": "A", "octave": 2, "durationSeconds": 1.0, "voice": "bass", "velocity": 0.8 }
+                ],
+                "lyrics": "[Chorus]\nPowered by Nova Inc."
+              }
+            }
+        """.trimIndent()
+        val parsedSong = com.example.ui.NovaEcosystemViewModel.parseServerSongJson(serverSongJson)
+        assertEquals("Nova Server Beat", parsedSong?.title)
+        assertEquals("Synthwave", parsedSong?.genre)
+        assertEquals(120, parsedSong?.tempoBpm)
+        assertEquals(2, parsedSong?.melodyNotes?.size)
+        assertEquals(1, parsedSong?.bassNotes?.size)
+        assertEquals("A4", parsedSong?.melodyNotes?.first()?.pitch)
+        assertEquals("A2", parsedSong?.bassNotes?.first()?.pitch)
+
+        val serverPlanJson = """
+            {
+              "ok": true,
+              "plan": {
+                "goal": "Build neon lobby",
+                "reasoningSummary": "Decomposed into 2 steps",
+                "architectureNotes": "Prototype-first",
+                "steps": [
+                  {
+                    "stepNumber": 1,
+                    "title": "Capture Snapshot",
+                    "targetPlatform": "ROBLOX_STUDIO",
+                    "actionType": "sync_snapshot",
+                    "targetPath": "game",
+                    "payloadPreview": "{}",
+                    "verificationCheck": "Verify HTTP 200",
+                    "requiresConfirmation": false
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val parsedPlan = com.example.ui.NovaEcosystemViewModel.parseServerPlanJson(
+            rawJson = serverPlanJson,
+            fallbackGoal = "Fallback",
+            targetHint = "ROBLOX_STUDIO",
+        )
+        assertEquals("Build neon lobby", parsedPlan.goal)
+        assertEquals(1, parsedPlan.steps.size)
+        assertEquals("sync_snapshot", parsedPlan.steps.first().actionType)
+        assertEquals(4L * 1024L * 1024L, com.example.data.remote.NovaBackendRepository.MAX_SERVER_AUDIO_BYTES)
     }
 }
